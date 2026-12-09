@@ -1,0 +1,11 @@
+.env
+.venv/
+__pycache__/
+*.pyc
+episodes/EP*/
+episodes/*/work/
+episodes/*/output/
+build_stage/
+dist/
+installer/cache/
+installer/*.exe
