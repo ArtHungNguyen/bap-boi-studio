@@ -11,6 +11,7 @@ from pathlib import Path
 from google import genai
 from google.genai import types
 from PIL import Image, UnidentifiedImageError
+from pydantic import BaseModel
 
 from src.config import (
     DEFAULT_GEMINI_MODEL,
@@ -23,7 +24,12 @@ from src.config import (
     get_episode_paths,
     list_episodes,
 )
-from src.schemas import EpisodeScript
+from src.schemas import (
+    DEFAULT_SCENE_TRANSITIONS,
+    SUPPORTED_TRANSITIONS,
+    EpisodeScript,
+    normalize_transition_name,
+)
 
 
 def load_character_profile() -> dict:
@@ -80,7 +86,9 @@ YÊU CẦU KỊCH BẢN 60 GIÂY (ĐÚNG 4 CẢNH × 15 GIÂY):
 - Tổng lời thoại tiếng Việt của cả 4 cảnh khoảng 135-165 từ (mỗi cảnh ~34-42 từ) để đọc vừa khít 60 giây.
 - Mỗi cảnh đều có:
   * `image_prompt_en`: Prompt tạo ảnh tĩnh 3D keyframe tỷ lệ dọc 9:16, luôn mô tả rõ ngoại hình Bắp và/hoặc Bối xuất hiện trong cảnh.
-  * `video_prompt_en`: Prompt mô tả chuyển động mượt trong 5 giây (biểu cảm khuôn mặt, cử chỉ tay, chuyển động camera nhẹ) để dùng với ảnh keyframe trên Kling/PixVerse.
+  * `video_prompt_en`: Prompt mô tả chuyển động điện ảnh liên tục (cử chỉ, biểu cảm, góc máy dolly/pan mượt, ánh sáng sống động) cho thước phim AI 15 giây (không phải cảnh đứng yên).
+  * `transition_to_next`: Chọn 1 hiệu ứng chuyển cảnh bắt mắt từ danh sách: {", ".join(SUPPORTED_TRANSITIONS.keys())}. Tránh chọn trùng lặp liên tiếp giữa các cảnh!
+- `intro_transition`: Chọn 1 hiệu ứng mở màn ấn tượng từ Video Intro vào Cảnh 1 (ví dụ `circleopen`, `zoomin`, `smoothup`, `fadewhite`).
 - `hashtags` bắt buộc gồm 5-8 hashtag bắt đầu bằng `#`, không khoảng trắng.
 """
 
@@ -316,3 +324,66 @@ def load_episode_script(ep_id: str) -> EpisodeScript | None:
         return None
     data = json.loads(script_path.read_text(encoding="utf-8"))
     return EpisodeScript.model_validate(data)
+
+
+class _TransitionPlan(BaseModel):
+    intro_transition: str
+    scene_1_to_2: str
+    scene_2_to_3: str
+    scene_3_to_4: str
+
+
+def recommend_transitions_ai(script: EpisodeScript | None) -> tuple[str, list[str]]:
+    """Dùng Gemini AI chọn bộ chuyển cảnh FFmpeg xfade bắt mắt khớp nhịp cảm xúc từng cảnh."""
+    default_intro = "circleopen"
+    default_scenes = list(DEFAULT_SCENE_TRANSITIONS[:3])
+    if script is None:
+        return default_intro, default_scenes
+
+    api_key = get_gemini_api_key()
+    if not api_key:
+        return default_intro, default_scenes
+
+    allowed = ", ".join(f"{k} ({v})" for k, v in SUPPORTED_TRANSITIONS.items())
+    scene_summary = "\n".join(
+        f"- Cảnh {s.scene_index}: {s.scene_title_vi} | Hành động: {s.camera_action_vi} | Thoại: {s.dialogue_vi}"
+        for s in script.scenes
+    )
+    prompt = f"""Hãy đóng vai đạo diễn dựng phim YouTube Shorts hoạt hình 3D.
+Dựa trên nội dung 4 cảnh dưới đây, hãy chọn 4 hiệu ứng chuyển cảnh bắt mắt, tự nhiên và KHÔNG trùng lặp liên tiếp từ danh sách hợp lệ sau:
+{allowed}
+
+Kịch bản "{script.title_vi}":
+{scene_summary}
+
+Yêu cầu:
+- `intro_transition`: chuyển từ Video Intro vào Cảnh 1 (gợi ý mở màn: circleopen, zoomin, smoothup, fadewhite).
+- `scene_1_to_2`, `scene_2_to_3`, `scene_3_to_4`: chuyển giữa các cảnh theo nhịp hài hước/bất ngờ/ấm áp."""
+
+    env_primary, env_fallback = get_gemini_models()
+    client = genai.Client(api_key=api_key)
+    cfg = types.GenerateContentConfig(
+        response_mime_type="application/json",
+        response_schema=_TransitionPlan,
+        temperature=0.7,
+    )
+
+    for model_name in [env_primary or DEFAULT_GEMINI_MODEL, env_fallback or FALLBACK_GEMINI_MODEL]:
+        try:
+            resp = client.models.generate_content(model=model_name, contents=prompt, config=cfg)
+            plan = getattr(resp, "parsed", None)
+            if not isinstance(plan, _TransitionPlan) and resp.text:
+                plan = _TransitionPlan.model_validate_json(resp.text)
+            if isinstance(plan, _TransitionPlan):
+                return (
+                    normalize_transition_name(plan.intro_transition, "circleopen"),
+                    [
+                        normalize_transition_name(plan.scene_1_to_2, "smoothleft"),
+                        normalize_transition_name(plan.scene_2_to_3, "zoomin"),
+                        normalize_transition_name(plan.scene_3_to_4, "slideright"),
+                    ],
+                )
+        except Exception:
+            continue
+
+    return default_intro, default_scenes

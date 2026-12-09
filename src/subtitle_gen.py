@@ -249,3 +249,35 @@ def generate_karaoke_ass(
         max_words_per_line=max_words_per_line,
     )
     return ass_path, words
+
+
+def _parse_ass_time(ts: str) -> float:
+    """Chuyển chuỗi thời gian ASS H:MM:SS.cc sang giây."""
+    parts = ts.strip().split(":")
+    if len(parts) != 3:
+        return 0.0
+    return int(parts[0]) * 3600.0 + int(parts[1]) * 60.0 + float(parts[2])
+
+
+def shift_ass_timestamps(src_ass: Path, dst_ass: Path, offset_sec: float) -> Path:
+    """Dịch toàn bộ mốc thời gian phụ đề .ass theo độ dài Intro mở đầu."""
+    content = src_ass.read_text(encoding="utf-8-sig")
+    if offset_sec <= 1e-3:
+        dst_ass.write_text(content, encoding="utf-8-sig")
+        return dst_ass
+
+    shifted_lines: list[str] = []
+    for line in content.splitlines():
+        if line.startswith("Dialogue:"):
+            parts = line.split(",", 9)
+            if len(parts) >= 10:
+                start_s = _parse_ass_time(parts[1]) + offset_sec
+                end_s = _parse_ass_time(parts[2]) + offset_sec
+                parts[1] = format_ass_time(start_s)
+                parts[2] = format_ass_time(end_s)
+                shifted_lines.append(",".join(parts))
+                continue
+        shifted_lines.append(line)
+
+    dst_ass.write_text("\n".join(shifted_lines) + "\n", encoding="utf-8-sig")
+    return dst_ass

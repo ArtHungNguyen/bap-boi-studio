@@ -15,6 +15,8 @@ ASSETS_DIR = BASE_DIR / "assets"
 CHARACTERS_DIR = ASSETS_DIR / "characters"
 BGM_DIR = ASSETS_DIR / "bgm"
 FONTS_DIR = ASSETS_DIR / "fonts"
+INTRO_DIR = ASSETS_DIR / "intro"
+DEFAULT_INTRO_PATH = INTRO_DIR / "default_intro.mp4"
 EPISODES_DIR = BASE_DIR / "episodes"
 PROFILE_PATH = CHARACTERS_DIR / "bap_boi_profile.json"
 ENV_PATH = BASE_DIR / ".env"
@@ -101,11 +103,19 @@ def get_gemini_models() -> tuple[str, str]:
     return primary, fallback
 
 
-def save_api_key_to_env(api_key: str) -> None:
-    """Lưu hoặc cập nhật GEMINI_API_KEY vào biến môi trường và file .env (nếu ghi được)."""
-    clean_key = api_key.strip()
-    os.environ["GEMINI_API_KEY"] = clean_key
+def get_fal_api_key() -> str:
+    """Trả về FAL_KEY hiện tại (ưu tiên .env/env, rồi tới Streamlit Secrets)."""
+    load_env()
+    env_key = os.getenv("FAL_KEY", "").strip()
+    if env_key:
+        return env_key
+    return _read_streamlit_secret("FAL_KEY")
 
+
+def _save_env_var(var_name: str, value: str) -> None:
+    """Lưu hoặc cập nhật một biến môi trường vào .env (an toàn cả trên cloud)."""
+    clean_val = value.strip()
+    os.environ[var_name] = clean_val
     try:
         if ENV_PATH.exists():
             lines = ENV_PATH.read_text(encoding="utf-8").splitlines()
@@ -120,18 +130,27 @@ def save_api_key_to_env(api_key: str) -> None:
         updated = False
         new_lines: list[str] = []
         for line in lines:
-            if line.strip().startswith("GEMINI_API_KEY="):
-                new_lines.append(f"GEMINI_API_KEY={clean_key}")
+            if line.strip().startswith(f"{var_name}="):
+                new_lines.append(f"{var_name}={clean_val}")
                 updated = True
             else:
                 new_lines.append(line)
         if not updated:
-            new_lines.insert(0, f"GEMINI_API_KEY={clean_key}")
+            new_lines.insert(0, f"{var_name}={clean_val}")
 
         ENV_PATH.write_text("\n".join(new_lines) + "\n", encoding="utf-8")
     except OSError:
-        # Trên Streamlit Cloud có thể chỉ ghi tạm vào os.environ trong phiên hiện tại
         pass
+
+
+def save_api_key_to_env(api_key: str) -> None:
+    """Lưu hoặc cập nhật GEMINI_API_KEY vào biến môi trường và file .env."""
+    _save_env_var("GEMINI_API_KEY", api_key)
+
+
+def save_fal_key_to_env(fal_key: str) -> None:
+    """Lưu hoặc cập nhật FAL_KEY vào biến môi trường và file .env."""
+    _save_env_var("FAL_KEY", fal_key)
 
 
 def _find_binary(binary_name: str) -> str | None:
@@ -273,3 +292,12 @@ def list_font_files() -> list[Path]:
     return sorted(
         p for p in FONTS_DIR.iterdir() if p.is_file() and p.suffix.lower() in FONT_EXTENSIONS
     )
+
+
+def list_intro_files() -> list[Path]:
+    """Liệt kê các video Intro trong assets/intro/ (ưu tiên default_intro.mp4 lên đầu)."""
+    INTRO_DIR.mkdir(parents=True, exist_ok=True)
+    files = [
+        p for p in INTRO_DIR.iterdir() if p.is_file() and p.suffix.lower() in VIDEO_EXTENSIONS
+    ]
+    return sorted(files, key=lambda p: (0 if p.name == DEFAULT_INTRO_PATH.name else 1, p.name))

@@ -11,21 +11,27 @@ import streamlit as st
 from src.config import (
     CHARACTERS_DIR,
     DEFAULT_GEMINI_MODEL,
+    DEFAULT_INTRO_PATH,
     FALLBACK_GEMINI_MODEL,
     SAFE_MARGIN_BOTTOM,
     check_ffmpeg_available,
     get_app_password,
     get_default_subtitle_font,
     get_episode_paths,
+    get_fal_api_key,
     get_gemini_api_key,
     is_valid_media_file,
     is_windows,
     list_bgm_files,
     list_episodes,
     list_font_files,
+    list_intro_files,
     list_reference_images,
     save_api_key_to_env,
+    save_fal_key_to_env,
 )
+from src.fal_video_gen import FAL_VIDEO_MODELS, generate_cinematic_scene_15s_fal
+from src.intro_gen import ensure_default_intro, save_custom_intro
 from src.media_gen import (
     DEFAULT_IMAGE_MODEL,
     DEFAULT_VIDEO_MODEL,
@@ -36,12 +42,13 @@ from src.media_gen import (
     generate_scene_video_veo,
     get_character_ref_paths,
 )
-from src.schemas import EpisodeScript
+from src.schemas import SUPPORTED_TRANSITIONS, EpisodeScript
 from src.script_gen import (
     generate_episode_script,
     generate_script_from_images,
     load_episode_script,
     next_episode_id,
+    recommend_transitions_ai,
     save_episode_script,
     save_source_images,
 )
@@ -129,6 +136,49 @@ def _render_sidebar() -> str | None:
                 save_api_key_to_env(new_key)
                 st.success("Đã lưu GEMINI_API_KEY vào file .env!")
                 st.rerun()
+
+        fal_key = get_fal_api_key()
+        if fal_key:
+            st.success("✅ Đã cấu hình FAL_KEY (tạo phim chuyển động 15s)")
+        else:
+            st.info("ℹ️ Chưa có FAL_KEY (cần khi tạo thước phim chuyển động AI giá rẻ)")
+
+        with st.expander("🎥 Nhập FAL_KEY (Tạo video chuyển động giá rẻ — fal.ai)", expanded=False):
+            st.caption("Lấy API key tại `https://fal.ai/dashboard/keys` (MiniMax Fast chỉ ~$0.017/giây ≈ 6.500đ/cảnh 15s).")
+            new_fal = st.text_input(
+                "FAL_KEY",
+                value=fal_key,
+                type="password",
+                key="sidebar_fal_key_input",
+            )
+            if st.button("💾 Lưu FAL_KEY vào .env", use_container_width=True):
+                save_fal_key_to_env(new_fal)
+                st.success("Đã lưu FAL_KEY vào file .env!")
+                st.rerun()
+
+        with st.expander("🎬 Video Intro mặc định của kênh", expanded=False):
+            if not is_valid_media_file(DEFAULT_INTRO_PATH, min_bytes=20000):
+                try:
+                    ensure_default_intro()
+                except Exception:
+                    pass
+            if is_valid_media_file(DEFAULT_INTRO_PATH):
+                st.video(str(DEFAULT_INTRO_PATH))
+            up_intro = st.file_uploader(
+                "Thay video Intro mặc định (.mp4, .mov)",
+                type=["mp4", "mov", "mkv", "webm"],
+                key="sidebar_intro_upload",
+            )
+            if up_intro is not None:
+                if st.button("💾 Áp dụng làm Intro mặc định", use_container_width=True):
+                    with st.spinner("Đang chuẩn hóa video Intro về 1080×1920..."):
+                        try:
+                            ext = Path(up_intro.name).suffix.lower() or ".mp4"
+                            save_custom_intro(up_intro.getvalue(), ext=ext)
+                            st.success("Đã cập nhật Video Intro mặc định!")
+                            st.rerun()
+                        except Exception as exc:
+                            st.error(f"Lỗi lưu Intro: {exc}")
 
         bap_ref = CHARACTERS_DIR / "bap_ref.png"
         boi_ref = CHARACTERS_DIR / "boi_ref.png"
@@ -521,8 +571,8 @@ def _render_tab_voice(active_ep: str | None) -> None:
 
 
 def _render_tab_watch_folder(active_ep: str | None) -> None:
-    """Tab 3: Watch Folder quét nguyên liệu 4 cảnh, tạo ảnh/video AI và dựng video 15s cho từng cảnh."""
-    st.header("Tab 3 — Watch Folder & Tạo video 15 giây cho từng cảnh (4 × 15s)")
+    """Tab 3: Tạo thước phim chuyển động điện ảnh 15s (fal.ai giá rẻ) hoặc Watch Folder."""
+    st.header("Tab 3 — Dựng 4 thước phim chuyển động 15 giây (4 × 15s)")
     if not active_ep:
         st.info("Vui lòng tạo hoặc chọn một tập phim ở thanh bên trái trước.")
         return
@@ -531,6 +581,76 @@ def _render_tab_watch_folder(active_ep: str | None) -> None:
     script = load_episode_script(active_ep)
     scenes_status = scan_inbox(active_ep)
     ready_count = sum(1 for s in scenes_status if s["ready"])
+    has_fal_key = bool(get_fal_api_key())
+
+    # Khối tạo thước phim chuyển động thực sự bằng fal.ai (giá rẻ nhất)
+    with st.container(border=True):
+        st.subheader("🎥 Tạo thước phim chuyển động điện ảnh 15 giây (fal.ai — Giá rẻ nhất)")
+        fc1, fc2, fc3 = st.columns([2, 1.3, 1.3])
+        fal_model_id = fc1.selectbox(
+            "Chọn nguồn AI giá rẻ",
+            options=list(FAL_VIDEO_MODELS.keys()),
+            format_func=lambda k: FAL_VIDEO_MODELS[k]["label"],
+            key="tab3_fal_model",
+        )
+        shot_style_label = fc2.selectbox(
+            "Kiểu quay thước phim 15s",
+            options=[
+                "Nối tiếp khung hình cuối liền mạch (Continuity)",
+                "2 góc máy điện ảnh (Chị Bắp ↔ Em Bối)",
+            ],
+            key="tab3_fal_shot_style",
+        )
+        shot_style = "two_angle_cut" if shot_style_label.startswith("2 góc") else "continuity_chain"
+        img_src_label = fc3.selectbox(
+            "Khung hình mở đầu",
+            options=[
+                "Giữ mặt theo ảnh Bắp/Bối (hoặc ảnh đã có)",
+                "Tự vẽ bối cảnh 3D mới bằng Flux ($0.003)",
+            ],
+            key="tab3_fal_img_src",
+        )
+        img_src_mode = "flux" if img_src_label.startswith("Tự vẽ") else "character_or_gemini"
+
+        if not has_fal_key:
+            st.warning(
+                "⚠️ Chưa nhập `FAL_KEY` ở thanh bên trái (`🎥 Nhập FAL_KEY`). "
+                "MiniMax Hailuo-02 Fast chỉ khoảng ~$0.017/giây (~6.500đ/cảnh 15s)."
+            )
+
+        if st.button(
+            "🎥 Tạo cả 4 thước phim chuyển động 15s (fal.ai)",
+            type="primary",
+            disabled=(script is None or not has_fal_key),
+            use_container_width=True,
+        ):
+            paths["inbox"].mkdir(parents=True, exist_ok=True)
+            paths["work"].mkdir(parents=True, exist_ok=True)
+            status_log = st.empty()
+            pbar = st.progress(0, text="Đang khởi tạo...")
+            try:
+                for idx, sc in enumerate(script.scenes, start=1):
+                    pbar.progress(int((idx - 1) * 25), text=f"Đang render thước phim Cảnh {idx}/4...")
+                    generate_cinematic_scene_15s_fal(
+                        scene_index=idx,
+                        video_prompt_en=sc.video_prompt_en,
+                        image_prompt_en=sc.image_prompt_en,
+                        inbox_dir=paths["inbox"],
+                        work_dir=paths["work"],
+                        model_id=fal_model_id,
+                        shot_style=shot_style,
+                        image_source_mode=img_src_mode,
+                        progress_cb=lambda m: status_log.info(m),
+                    )
+                refreshed = scan_inbox(active_ep)
+                for s_info in refreshed:
+                    if s_info["ready"]:
+                        build_scene_15s(s_info, paths["work"])
+                pbar.progress(100, text="Hoàn tất cả 4 thước phim 15 giây!")
+                st.success("🎉 Đã tạo xong cả 4 thước phim chuyển động 15s chuẩn điện ảnh!")
+                st.rerun()
+            except Exception as exc:
+                st.error(f"Lỗi tạo thước phim fal.ai: {exc}")
 
     col_btn1, col_btn2, col_btn3 = st.columns([1, 1, 1.4])
     with col_btn1:
@@ -541,24 +661,24 @@ def _render_tab_watch_folder(active_ep: str | None) -> None:
             st.rerun()
     with col_btn3:
         if st.button(
-            "🎬 Tạo video 15s cho TẤT CẢ cảnh đã có nguyên liệu",
+            "🎬 Chuẩn hóa video 15s cho TẤT CẢ cảnh đã có file",
             disabled=ready_count == 0,
             use_container_width=True,
         ):
             paths["work"].mkdir(parents=True, exist_ok=True)
             built = 0
-            with st.spinner("Đang dựng video 15 giây chuẩn hóa cho các cảnh đã sẵn sàng..."):
+            with st.spinner("Đang chuẩn hóa video 15 giây cho các cảnh đã sẵn sàng..."):
                 try:
                     for s_info in scenes_status:
                         if s_info["ready"]:
                             build_scene_15s(s_info, paths["work"])
                             built += 1
-                    st.success(f"Đã tạo xong video 15s cho {built} cảnh!")
+                    st.success(f"Đã chuẩn hóa xong video 15s cho {built} cảnh!")
                     st.rerun()
                 except Exception as exc:
-                    st.error(f"Lỗi khi tạo video 15s: {exc}")
+                    st.error(f"Lỗi khi chuẩn hóa video 15s: {exc}")
 
-    with st.expander("⚙️ Tùy chọn model tạo ảnh & video AI (Gemini Image / Veo)"):
+    with st.expander("⚙️ Công cụ phụ & Tùy chọn model Gemini Image / Google Veo"):
         mc1, mc2, mc3 = st.columns(3)
         img_model = mc1.text_input("Model tạo ảnh chính", value=DEFAULT_IMAGE_MODEL, key="tab3_img_model")
         img_fb_model = mc1.text_input("Model ảnh dự phòng", value=FALLBACK_IMAGE_MODEL, key="tab3_img_fb")
@@ -566,72 +686,33 @@ def _render_tab_watch_folder(active_ep: str | None) -> None:
         vid_fb_model = mc2.text_input("Model Veo dự phòng", value=FALLBACK_VIDEO_MODEL, key="tab3_vid_fb")
         veo_dur = mc3.selectbox("Thời lượng clip Veo (giây)", options=[5, 8], index=1, key="tab3_veo_dur")
 
-    if st.button(
-        "⚡ Tự động tạo đủ ảnh 4 cảnh & Dựng 4 video 15s",
-        type="primary",
-        disabled=script is None,
-        use_container_width=True,
-    ):
-        paths["inbox"].mkdir(parents=True, exist_ok=True)
-        paths["work"].mkdir(parents=True, exist_ok=True)
-        refs = get_character_ref_paths()
-        fallback_used: list[int] = []
-        with st.spinner("Đang tạo ảnh cho các cảnh còn thiếu và dựng đủ 4 video 15 giây..."):
-            try:
-                for s_info in scenes_status:
-                    idx = s_info["scene_index"]
-                    if not s_info["ready"]:
-                        sc = next((s for s in script.scenes if s.scene_index == idx), None) if script else None
-                        p_a = paths["inbox"] / f"scene_{idx:02d}_a.png"
-                        p_b = paths["inbox"] / f"scene_{idx:02d}_b.png"
-                        try:
-                            if not sc:
-                                raise RuntimeError("Thiếu kịch bản cảnh")
-                            generate_scene_image_gemini(
-                                prompt_en=f"Opening wide/medium shot: {sc.image_prompt_en}",
-                                output_path=p_a,
-                                ref_image_paths=refs,
-                                primary_model=img_model,
-                                fallback_model=img_fb_model,
-                            )
-                            generate_scene_image_gemini(
-                                prompt_en=f"Close-up reaction shot showing emotion: {sc.image_prompt_en}",
-                                output_path=p_b,
-                                ref_image_paths=refs,
-                                primary_model=img_model,
-                                fallback_model=img_fb_model,
-                            )
-                        except Exception:
+        if st.button(
+            "🖼️ Tạo nhanh 4 cảnh bản nháp 0đ (Ảnh mẫu Ken Burns — không tốn phí API)",
+            disabled=script is None,
+            use_container_width=True,
+        ):
+            paths["inbox"].mkdir(parents=True, exist_ok=True)
+            paths["work"].mkdir(parents=True, exist_ok=True)
+            with st.spinner("Đang ghép nhanh 4 cảnh bản nháp từ ảnh mẫu Bắp & Bối..."):
+                try:
+                    for s_info in scenes_status:
+                        idx = s_info["scene_index"]
+                        if not s_info["ready"]:
+                            sc = next((s for s in script.scenes if s.scene_index == idx), None) if script else None
                             generate_local_storyboard_images(
                                 scene_index=idx,
                                 scene_title_vi=sc.scene_title_vi if sc else f"Cảnh {idx}",
-                                output_a=p_a,
-                                output_b=p_b,
+                                output_a=paths["inbox"] / f"scene_{idx:02d}_a.png",
+                                output_b=paths["inbox"] / f"scene_{idx:02d}_b.png",
                             )
-                            fallback_used.append(idx)
-
-                refreshed = scan_inbox(active_ep)
-                for s_info in refreshed:
-                    if s_info["ready"]:
-                        build_scene_15s(s_info, paths["work"])
-
-                if fallback_used:
-                    st.info(
-                        f"Gemini Image đang hết hạn mức miễn phí nên cảnh {fallback_used} đã tự động dùng "
-                        "chế độ ghép ảnh mẫu Bắp & Bối 0đ để dựng đủ 4 video 15s."
-                    )
-                st.success("Đã hoàn tất ảnh và video 15s cho cả 4 cảnh!")
-                st.rerun()
-            except Exception as exc:
-                st.error(f"Lỗi khi tự động tạo 4 cảnh 15s: {exc}")
-
-    st.info(
-        "**Cách hoạt động của Tab 3:**\n"
-        "- Với mỗi cảnh `01` → `04`, bạn có thể **tự tải file** từ Kling/PixVerse lên, **bấm tạo ảnh/clip AI bằng API**, "
-        "hoặc dùng ảnh đã đưa ở Tab 1.\n"
-        "- Khi cảnh đã có ít nhất 1 file (ảnh tĩnh hoặc video 5s/15s), bấm nút **🎬 Tạo video 15s cho Cảnh** "
-        "để tool xuất ngay clip 15 giây chuẩn `1080×1920` (tự tạo chuyển động Ken Burns từ ảnh nếu chưa có video) và xem trước tại chỗ!"
-    )
+                    refreshed = scan_inbox(active_ep)
+                    for s_info in refreshed:
+                        if s_info["ready"]:
+                            build_scene_15s(s_info, paths["work"])
+                    st.success("Đã tạo xong bản nháp 4 cảnh 0đ!")
+                    st.rerun()
+                except Exception as exc:
+                    st.error(f"Lỗi tạo bản nháp 0đ: {exc}")
 
     st.progress(ready_count / 4, text=f"Đã sẵn sàng {ready_count}/4 cảnh trong inbox/")
 
@@ -650,15 +731,42 @@ def _render_tab_watch_folder(active_ep: str | None) -> None:
                 st.write(f"**Lời thoại:** {scene_script.dialogue_vi}")
                 c_p1, c_p2 = st.columns(2)
                 with c_p1:
-                    st.caption("Prompt tạo ảnh tĩnh 3D (Copy dán sang tạo ảnh):")
+                    st.caption("Prompt tạo ảnh tĩnh 3D:")
                     st.code(scene_script.image_prompt_en, language=None)
                 with c_p2:
-                    st.caption("Prompt tạo chuyển động 5s (Copy dán sang Kling / PixVerse):")
+                    st.caption("Prompt chuyển động điện ảnh (fal.ai / Kling / MiniMax):")
                     st.code(scene_script.video_prompt_en, language=None)
 
-            # Hàng nút hành động trực tiếp cho từng cảnh
             act1, act2, act3, act4 = st.columns(4)
             with act1:
+                if st.button(
+                    f"🎥 Thước phim 15s (fal.ai)",
+                    key=f"gen_fal_{active_ep}_{idx}",
+                    type="primary",
+                    disabled=(scene_script is None or not has_fal_key),
+                    use_container_width=True,
+                ):
+                    msg_box = st.empty()
+                    with st.spinner(f"Đang render thước phim chuyển động 15s cho Cảnh {idx:02d}..."):
+                        try:
+                            generate_cinematic_scene_15s_fal(
+                                scene_index=idx,
+                                video_prompt_en=scene_script.video_prompt_en,
+                                image_prompt_en=scene_script.image_prompt_en,
+                                inbox_dir=paths["inbox"],
+                                work_dir=paths["work"],
+                                model_id=fal_model_id,
+                                shot_style=shot_style,
+                                image_source_mode=img_src_mode,
+                                progress_cb=lambda m: msg_box.info(m),
+                            )
+                            build_scene_15s(scan_inbox(active_ep)[idx - 1], paths["work"])
+                            st.success(f"Đã tạo xong thước phim 15s Cảnh {idx:02d}!")
+                            st.rerun()
+                        except Exception as exc:
+                            st.error(str(exc))
+
+            with act2:
                 if st.button(
                     f"🎨 Tạo 2 ảnh AI",
                     key=f"gen_img_{active_ep}_{idx}",
@@ -670,7 +778,7 @@ def _render_tab_watch_folder(active_ep: str | None) -> None:
                             refs = get_character_ref_paths()
                             p_a = paths["inbox"] / f"scene_{idx:02d}_a.png"
                             p_b = paths["inbox"] / f"scene_{idx:02d}_b.png"
-                            _, used_m1 = generate_scene_image_gemini(
+                            generate_scene_image_gemini(
                                 prompt_en=f"Opening wide/medium shot: {scene_script.image_prompt_en}",
                                 output_path=p_a,
                                 ref_image_paths=refs,
@@ -689,9 +797,9 @@ def _render_tab_watch_folder(active_ep: str | None) -> None:
                         except Exception as exc:
                             st.error(str(exc))
 
-            with act2:
+            with act3:
                 if st.button(
-                    f"🖼️ Ảnh mẫu 0đ",
+                    f"🖼️ Nháp 0đ (Ảnh mẫu)",
                     key=f"gen_local_{active_ep}_{idx}",
                     use_container_width=True,
                 ):
@@ -704,51 +812,26 @@ def _render_tab_watch_folder(active_ep: str | None) -> None:
                             output_a=p_a,
                             output_b=p_b,
                         )
-                        st.success(f"Đã ghép 2 ảnh mẫu Bắp & Bối 0đ cho Cảnh {idx:02d}!")
+                        st.success(f"Đã tạo ảnh nháp 0đ cho Cảnh {idx:02d}!")
                         st.rerun()
                     except Exception as exc:
-                        st.error(f"Lỗi tạo ảnh mẫu: {exc}")
-
-            with act3:
-                if st.button(
-                    f"🎥 Tạo clip Veo",
-                    key=f"gen_veo_{active_ep}_{idx}",
-                    disabled=scene_script is None,
-                    use_container_width=True,
-                ):
-                    with st.spinner(f"Đang gọi Google Veo tạo clip cho Cảnh {idx:02d} (có thể mất 1-3 phút)..."):
-                        try:
-                            keyframe = scene_info["image_files"][0] if scene_info["image_files"] else None
-                            out_vid = paths["inbox"] / f"scene_{idx:02d}.mp4"
-                            _, used_vm = generate_scene_video_veo(
-                                prompt_en=scene_script.video_prompt_en,
-                                output_path=out_vid,
-                                keyframe_image_path=keyframe,
-                                duration_seconds=veo_dur,
-                                primary_model=vid_model,
-                                fallback_model=vid_fb_model,
-                            )
-                            st.success(f"Đã tạo xong `scene_{idx:02d}.mp4` bằng `{used_vm}`!")
-                            st.rerun()
-                        except Exception as exc:
-                            st.error(str(exc))
+                        st.error(f"Lỗi tạo ảnh nháp: {exc}")
 
             with act4:
                 if st.button(
-                    f"🎬 Tạo video 15s",
+                    f"🎬 Chuẩn hóa 15s",
                     key=f"build_15s_{active_ep}_{idx}",
-                    type="primary",
                     disabled=not scene_info["ready"],
                     use_container_width=True,
                 ):
-                    with st.spinner(f"Đang dựng video 15 giây chuẩn hóa cho Cảnh {idx:02d}..."):
+                    with st.spinner(f"Đang chuẩn hóa video 15 giây cho Cảnh {idx:02d}..."):
                         try:
                             paths["work"].mkdir(parents=True, exist_ok=True)
                             build_scene_15s(scene_info, paths["work"])
-                            st.success(f"Đã dựng xong video 15s cho Cảnh {idx:02d}!")
+                            st.success(f"Đã chuẩn hóa video 15s cho Cảnh {idx:02d}!")
                             st.rerun()
                         except Exception as exc:
-                            st.error(f"Lỗi dựng video 15s Cảnh {idx:02d}: {exc}")
+                            st.error(f"Lỗi chuẩn hóa Cảnh {idx:02d}: {exc}")
 
             up_col1, up_col2, up_col3 = st.columns(3)
             with up_col1:
@@ -889,17 +972,24 @@ def _render_tab_subtitles(active_ep: str | None) -> None:
 
 
 def _render_tab_export(active_ep: str | None) -> None:
-    """Tab 5: Ghép 4x15s -> 60s, trộn nhạc nền, đốt phụ đề và xuất YouTube Shorts."""
-    st.header("Tab 5 — Ghép & Xuất video YouTube Shorts 60 giây")
+    """Tab 5: Chèn Video Intro mặc định, chuyển cảnh AI (xfade) và xuất YouTube Shorts."""
+    st.header("Tab 5 — Intro mặc định, Chuyển cảnh AI & Xuất Shorts")
     if not active_ep:
         st.info("Vui lòng tạo hoặc chọn một tập phim ở thanh bên trái trước.")
         return
 
     paths = get_episode_paths(active_ep)
+    script = load_episode_script(active_ep)
     scenes = scan_inbox(active_ep)
     all_scenes_ok = all(s["ready"] for s in scenes)
     has_voice = is_valid_media_file(paths["voice_full"])
     has_subs = is_valid_media_file(paths["captions_ass"], min_bytes=64)
+
+    if not is_valid_media_file(DEFAULT_INTRO_PATH, min_bytes=20000):
+        try:
+            ensure_default_intro()
+        except Exception:
+            pass
 
     c_chk1, c_chk2, c_chk3 = st.columns(3)
     c_chk1.metric("Cảnh trong inbox/", f"{sum(1 for s in scenes if s['ready'])}/4")
@@ -909,6 +999,109 @@ def _render_tab_export(active_ep: str | None) -> None:
     if not all_scenes_ok:
         missing = [f"Cảnh {s['scene_index']:02d}" for s in scenes if not s["ready"]]
         st.error(f"Thiếu nguyên liệu trong `inbox/`: {', '.join(missing)}. Hãy bổ sung ở Tab 3.")
+
+    # Mục 1: Video Intro mặc định đầu video
+    intro_files = list_intro_files()
+    with st.container(border=True):
+        st.subheader("1. Video Intro mở đầu (trước 4 thước phim)")
+        ic1, ic2 = st.columns([1.4, 1])
+        include_intro = ic1.checkbox(
+            "🎬 Chèn Video Intro mặc định vào đầu video",
+            value=bool(intro_files),
+            disabled=not bool(intro_files),
+            key=f"inc_intro_{active_ep}",
+        )
+        selected_intro_path: Path | None = None
+        if intro_files:
+            intro_names = [p.name for p in intro_files]
+            chosen_intro_name = ic2.selectbox(
+                "Chọn file Intro trong assets/intro/",
+                options=intro_names,
+                key=f"sel_intro_{active_ep}",
+            )
+            selected_intro_path = next((p for p in intro_files if p.name == chosen_intro_name), intro_files[0])
+            with st.expander("👁️ Xem trước Video Intro mặc định", expanded=False):
+                st.video(str(selected_intro_path))
+        else:
+            st.info("Chưa có file Intro trong `assets/intro/`. Hãy tải lên ở thanh bên trái.")
+
+    # Mục 2: Chuyển cảnh tự động bằng AI (FFmpeg xfade)
+    tr_keys = list(SUPPORTED_TRANSITIONS.keys())
+    with st.container(border=True):
+        st.subheader("2. Chuyển cảnh tự động bằng AI (xfade bắt mắt)")
+        tc1, tc2, tc3 = st.columns([1.4, 1, 1.2])
+        enable_transitions = tc1.checkbox(
+            "✨ Bật chuyển cảnh điện ảnh giữa các thước phim",
+            value=True,
+            key=f"en_xfade_{active_ep}",
+        )
+        transition_duration = tc2.slider(
+            "Độ dài chuyển cảnh (giây)",
+            min_value=0.3,
+            max_value=1.0,
+            value=0.6,
+            step=0.1,
+            disabled=not enable_transitions,
+            key=f"xfade_dur_{active_ep}",
+        )
+        with tc3:
+            if st.button(
+                "🤖 AI tự chọn chuyển cảnh theo kịch bản",
+                disabled=(script is None or not enable_transitions),
+                use_container_width=True,
+            ):
+                with st.spinner("Đang nhờ Gemini phân tích kịch bản để chọn chuyển cảnh bắt mắt..."):
+                    ai_intro_tr, ai_scene_trs = recommend_transitions_ai(script)
+                    st.session_state[f"tr0_{active_ep}"] = ai_intro_tr
+                    st.session_state[f"tr1_{active_ep}"] = ai_scene_trs[0]
+                    st.session_state[f"tr2_{active_ep}"] = ai_scene_trs[1]
+                    st.session_state[f"tr3_{active_ep}"] = ai_scene_trs[2]
+                    if script is not None:
+                        script.intro_transition = ai_intro_tr
+                        for i_tr, tr_val in enumerate(ai_scene_trs):
+                            script.scenes[i_tr].transition_to_next = tr_val
+                        save_episode_script(active_ep, script)
+                    st.success("AI đã chọn xong bộ chuyển cảnh khớp nhịp kịch bản!")
+                    st.rerun()
+
+        def_tr0 = script.intro_transition if script else "circleopen"
+        def_tr1 = script.scenes[0].transition_to_next if script else "smoothleft"
+        def_tr2 = script.scenes[1].transition_to_next if script else "zoomin"
+        def_tr3 = script.scenes[2].transition_to_next if script else "slideright"
+
+        tr_cols = st.columns(4)
+        tr_intro = tr_cols[0].selectbox(
+            "Intro → Cảnh 1",
+            options=tr_keys,
+            index=tr_keys.index(def_tr0) if def_tr0 in tr_keys else 0,
+            format_func=lambda k: SUPPORTED_TRANSITIONS[k],
+            disabled=not (enable_transitions and include_intro),
+            key=f"tr0_{active_ep}",
+        )
+        tr_12 = tr_cols[1].selectbox(
+            "Cảnh 1 → Cảnh 2",
+            options=tr_keys,
+            index=tr_keys.index(def_tr1) if def_tr1 in tr_keys else 1,
+            format_func=lambda k: SUPPORTED_TRANSITIONS[k],
+            disabled=not enable_transitions,
+            key=f"tr1_{active_ep}",
+        )
+        tr_23 = tr_cols[2].selectbox(
+            "Cảnh 2 → Cảnh 3",
+            options=tr_keys,
+            index=tr_keys.index(def_tr2) if def_tr2 in tr_keys else 4,
+            format_func=lambda k: SUPPORTED_TRANSITIONS[k],
+            disabled=not enable_transitions,
+            key=f"tr2_{active_ep}",
+        )
+        tr_34 = tr_cols[3].selectbox(
+            "Cảnh 3 → Cảnh 4",
+            options=tr_keys,
+            index=tr_keys.index(def_tr3) if def_tr3 in tr_keys else 6,
+            format_func=lambda k: SUPPORTED_TRANSITIONS[k],
+            disabled=not enable_transitions,
+            key=f"tr3_{active_ep}",
+        )
 
     bgm_files = list_bgm_files()
     bgm_options = ["Không dùng nhạc nền"] + [p.name for p in bgm_files]
@@ -930,7 +1123,7 @@ def _render_tab_export(active_ep: str | None) -> None:
     selected_bgm = next((p for p in bgm_files if p.name == selected_bgm_name), None)
 
     if st.button(
-        "🎬 Ghép & Xuất Video Shorts 60s",
+        "🎬 Ghép & Xuất Video Shorts hoàn chỉnh",
         type="primary",
         disabled=not all_scenes_ok,
     ):
@@ -942,6 +1135,7 @@ def _render_tab_export(active_ep: str | None) -> None:
             status_box.info(msg)
 
         try:
+            chosen_transitions = [tr_intro, tr_12, tr_23, tr_34]
             out_path = build_final_video(
                 ep_id=active_ep,
                 bgm_path=selected_bgm,
@@ -949,6 +1143,11 @@ def _render_tab_export(active_ep: str | None) -> None:
                 burn_subtitles=burn_subtitles,
                 cleanup_work=cleanup_work,
                 progress_cb=_on_progress,
+                include_intro=include_intro,
+                intro_path=selected_intro_path,
+                enable_transitions=enable_transitions,
+                transition_duration=float(transition_duration),
+                transitions=chosen_transitions,
             )
             st.success(f"🎉 Xuất video thành công: `{out_path.name}`!")
         except Exception as exc:
@@ -992,9 +1191,9 @@ def main() -> None:
     tabs = st.tabs([
         "📝 1. Tạo kịch bản",
         "🎙️ 2. Lồng tiếng",
-        "📂 3. Watch Folder 4 cảnh",
+        "📂 3. Dựng 4 thước phim 15s",
         "💬 4. Phụ đề Karaoke",
-        "🚀 5. Ghép & Xuất 60s",
+        "🚀 5. Intro & Xuất Shorts",
     ])
 
     with tabs[0]:
