@@ -2,8 +2,16 @@
 
 from __future__ import annotations
 
+import functools
+import os
+import subprocess
 from dataclasses import dataclass
 from pathlib import Path
+
+os.environ.setdefault("KMP_DUPLICATE_LIB_OK", "TRUE")
+os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
+
+import numpy as np
 
 from src.config import (
     SAFE_MARGIN_BOTTOM,
@@ -11,6 +19,8 @@ from src.config import (
     SAFE_MARGIN_RIGHT,
     VIDEO_HEIGHT,
     VIDEO_WIDTH,
+    find_ffmpeg,
+    is_valid_media_file,
 )
 
 
@@ -23,16 +33,53 @@ class WordTiming:
     end: float
 
 
-def transcribe_words(audio_path: Path, model_size: str = "small") -> list[WordTiming]:
-    """Chạy faster-whisper (CPU int8, tiếng Việt) để tách mốc thời gian từng từ."""
-    if not audio_path.exists():
-        raise FileNotFoundError(f"Không tìm thấy file âm thanh để tạo phụ đề: {audio_path}")
+def _decode_audio_16k_mono(audio_path: Path) -> np.ndarray:
+    """Giải mã âm thanh sang mảng float32 16kHz mono bằng FFmpeg (tránh lỗi PyAV metadata_errors)."""
+    ffmpeg_bin = find_ffmpeg()
+    if not ffmpeg_bin:
+        raise RuntimeError("Không tìm thấy FFmpeg để giải mã âm thanh cho Whisper.")
 
+    cmd = [
+        ffmpeg_bin,
+        "-nostdin",
+        "-threads",
+        "0",
+        "-i",
+        str(audio_path),
+        "-f",
+        "f32le",
+        "-acodec",
+        "pcm_f32le",
+        "-ac",
+        "1",
+        "-ar",
+        "16000",
+        "pipe:1",
+    ]
+    res = subprocess.run(cmd, capture_output=True)
+    if res.returncode != 0 or not res.stdout:
+        err = res.stderr.decode("utf-8", errors="replace") if res.stderr else "Không rõ lỗi"
+        raise RuntimeError(f"FFmpeg không giải mã được file âm thanh cho phụ đề:\n{err}")
+    return np.frombuffer(res.stdout, dtype=np.float32).copy()
+
+
+@functools.lru_cache(maxsize=2)
+def _get_whisper_model(model_size: str):
+    """Tải và cache model faster-whisper trong bộ nhớ."""
     from faster_whisper import WhisperModel
 
-    model = WhisperModel(model_size, device="cpu", compute_type="int8")
+    return WhisperModel(model_size, device="cpu", compute_type="int8")
+
+
+def transcribe_words(audio_path: Path, model_size: str = "small") -> list[WordTiming]:
+    """Chạy faster-whisper (CPU int8, tiếng Việt) để tách mốc thời gian từng từ."""
+    if not is_valid_media_file(audio_path):
+        raise FileNotFoundError(f"Không tìm thấy file âm thanh hợp lệ để tạo phụ đề: {audio_path}")
+
+    audio_samples = _decode_audio_16k_mono(audio_path)
+    model = _get_whisper_model(model_size)
     segments, _ = model.transcribe(
-        str(audio_path),
+        audio_samples,
         language="vi",
         vad_filter=True,
         word_timestamps=True,

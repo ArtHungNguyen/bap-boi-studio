@@ -55,7 +55,7 @@ def test_generate_scene_image_gemini_with_fallback() -> None:
                 prompt_en="Bap and Boi smiling in living room",
                 output_path=out_img,
                 ref_image_paths=[ref_path],
-                primary_model="gemini-3.1-flash-image-preview",
+                primary_model="gemini-3.1-flash-lite-image",
                 fallback_model="gemini-2.5-flash-image",
             )
 

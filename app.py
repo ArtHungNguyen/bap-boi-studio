@@ -18,6 +18,7 @@ from src.config import (
     get_default_subtitle_font,
     get_episode_paths,
     get_gemini_api_key,
+    is_valid_media_file,
     is_windows,
     list_bgm_files,
     list_episodes,
@@ -30,6 +31,7 @@ from src.media_gen import (
     DEFAULT_VIDEO_MODEL,
     FALLBACK_IMAGE_MODEL,
     FALLBACK_VIDEO_MODEL,
+    generate_local_storyboard_images,
     generate_scene_image_gemini,
     generate_scene_video_veo,
     get_character_ref_paths,
@@ -47,6 +49,7 @@ from src.subtitle_gen import generate_karaoke_ass
 from src.video_builder import build_final_video, build_scene_15s, probe_media, scan_inbox
 from src.voice_gen import (
     VOICE_OPTIONS,
+    generate_aligned_episode_voice,
     generate_edge_tts,
     get_audio_duration,
     process_recorded_voice,
@@ -163,10 +166,10 @@ def _render_sidebar() -> str | None:
             ready_count = sum(1 for s in inbox_status if s["ready"])
             st.markdown("**Tiến độ tập hiện tại:**")
             st.write(f"- Kịch bản: {'✅' if paths['script'].exists() else '⬜'}")
-            st.write(f"- Giọng đọc: {'✅' if paths['voice_full'].exists() else '⬜'}")
+            st.write(f"- Giọng đọc: {'✅' if is_valid_media_file(paths['voice_full']) else '⬜'}")
             st.write(f"- Cảnh inbox/: **{ready_count}/4**")
-            st.write(f"- Phụ đề .ass: {'✅' if paths['captions_ass'].exists() else '⬜'}")
-            st.write(f"- Video 60s: {'✅' if paths['final_video'].exists() else '⬜'}")
+            st.write(f"- Phụ đề .ass: {'✅' if is_valid_media_file(paths['captions_ass'], min_bytes=64) else '⬜'}")
+            st.write(f"- Video 60s: {'✅' if is_valid_media_file(paths['final_video']) else '⬜'}")
 
         return active_ep
 
@@ -239,6 +242,7 @@ def _render_tab_script(active_ep: str | None) -> None:
                         new_ep_id = next_episode_id(idea_text)
                         save_episode_script(new_ep_id, script_obj)
                         st.session_state["current_ep_id"] = new_ep_id
+                        st.session_state["episode_selector"] = new_ep_id
                         st.success(f"Đã tạo tập mới `{new_ep_id}` bằng model `{used_model}`!")
                         st.rerun()
                     except Exception as exc:
@@ -291,6 +295,7 @@ def _render_tab_script(active_ep: str | None) -> None:
                             also_copy_to_inbox=copy_to_inbox,
                         )
                         st.session_state["current_ep_id"] = new_ep_id
+                        st.session_state["episode_selector"] = new_ep_id
                         st.success(f"Đã phân tích ảnh và tạo tập `{new_ep_id}` bằng model `{used_model}`!")
                         st.rerun()
                     except Exception as exc:
@@ -432,17 +437,31 @@ def _render_tab_voice(active_ep: str | None) -> None:
         )
         rate_pct = c2.slider("Tốc độ đọc (%)", min_value=-25, max_value=35, value=5, step=5)
         pitch_hz = c3.slider("Cao độ Pitch (Hz)", min_value=-20, max_value=60, value=30, step=5)
+        align_per_scene = st.checkbox(
+            "⏱️ Tự động căn khớp lời thoại theo đúng 4 mốc cảnh (0s – 15s – 30s – 45s)",
+            value=script is not None,
+            disabled=script is None,
+        )
 
         if st.button("🔊 Tạo file voice_full.mp3", type="primary"):
             with st.spinner("Đang tổng hợp giọng đọc tiếng Việt miễn phí..."):
                 try:
-                    generate_edge_tts(
-                        text=narration,
-                        output_path=paths["voice_full"],
-                        voice=voice_id,
-                        rate_percent=rate_pct,
-                        pitch_hz=pitch_hz,
-                    )
+                    if align_per_scene and script is not None:
+                        generate_aligned_episode_voice(
+                            scene_dialogues=[s.dialogue_vi for s in script.scenes],
+                            output_path=paths["voice_full"],
+                            voice=voice_id,
+                            rate_percent=rate_pct,
+                            pitch_hz=pitch_hz,
+                        )
+                    else:
+                        generate_edge_tts(
+                            text=narration,
+                            output_path=paths["voice_full"],
+                            voice=voice_id,
+                            rate_percent=rate_pct,
+                            pitch_hz=pitch_hz,
+                        )
                     st.success("Đã tạo xong `audio/voice_full.mp3`!")
                 except Exception as exc:
                     st.error(f"Lỗi tạo giọng đọc: {exc}")
@@ -485,7 +504,7 @@ def _render_tab_voice(active_ep: str | None) -> None:
                     except Exception as exc:
                         st.error(f"Lỗi xử lý file thu âm: {exc}")
 
-    if paths["voice_full"].exists():
+    if is_valid_media_file(paths["voice_full"]):
         dur = get_audio_duration(paths["voice_full"])
         st.divider()
         st.subheader("Nghe thử giọng lồng tiếng hiện tại")
@@ -523,7 +542,6 @@ def _render_tab_watch_folder(active_ep: str | None) -> None:
     with col_btn3:
         if st.button(
             "🎬 Tạo video 15s cho TẤT CẢ cảnh đã có nguyên liệu",
-            type="primary",
             disabled=ready_count == 0,
             use_container_width=True,
         ):
@@ -547,6 +565,65 @@ def _render_tab_watch_folder(active_ep: str | None) -> None:
         vid_model = mc2.text_input("Model Veo chính", value=DEFAULT_VIDEO_MODEL, key="tab3_vid_model")
         vid_fb_model = mc2.text_input("Model Veo dự phòng", value=FALLBACK_VIDEO_MODEL, key="tab3_vid_fb")
         veo_dur = mc3.selectbox("Thời lượng clip Veo (giây)", options=[5, 8], index=1, key="tab3_veo_dur")
+
+    if st.button(
+        "⚡ Tự động tạo đủ ảnh 4 cảnh & Dựng 4 video 15s",
+        type="primary",
+        disabled=script is None,
+        use_container_width=True,
+    ):
+        paths["inbox"].mkdir(parents=True, exist_ok=True)
+        paths["work"].mkdir(parents=True, exist_ok=True)
+        refs = get_character_ref_paths()
+        fallback_used: list[int] = []
+        with st.spinner("Đang tạo ảnh cho các cảnh còn thiếu và dựng đủ 4 video 15 giây..."):
+            try:
+                for s_info in scenes_status:
+                    idx = s_info["scene_index"]
+                    if not s_info["ready"]:
+                        sc = next((s for s in script.scenes if s.scene_index == idx), None) if script else None
+                        p_a = paths["inbox"] / f"scene_{idx:02d}_a.png"
+                        p_b = paths["inbox"] / f"scene_{idx:02d}_b.png"
+                        try:
+                            if not sc:
+                                raise RuntimeError("Thiếu kịch bản cảnh")
+                            generate_scene_image_gemini(
+                                prompt_en=f"Opening wide/medium shot: {sc.image_prompt_en}",
+                                output_path=p_a,
+                                ref_image_paths=refs,
+                                primary_model=img_model,
+                                fallback_model=img_fb_model,
+                            )
+                            generate_scene_image_gemini(
+                                prompt_en=f"Close-up reaction shot showing emotion: {sc.image_prompt_en}",
+                                output_path=p_b,
+                                ref_image_paths=refs,
+                                primary_model=img_model,
+                                fallback_model=img_fb_model,
+                            )
+                        except Exception:
+                            generate_local_storyboard_images(
+                                scene_index=idx,
+                                scene_title_vi=sc.scene_title_vi if sc else f"Cảnh {idx}",
+                                output_a=p_a,
+                                output_b=p_b,
+                            )
+                            fallback_used.append(idx)
+
+                refreshed = scan_inbox(active_ep)
+                for s_info in refreshed:
+                    if s_info["ready"]:
+                        build_scene_15s(s_info, paths["work"])
+
+                if fallback_used:
+                    st.info(
+                        f"Gemini Image đang hết hạn mức miễn phí nên cảnh {fallback_used} đã tự động dùng "
+                        "chế độ ghép ảnh mẫu Bắp & Bối 0đ để dựng đủ 4 video 15s."
+                    )
+                st.success("Đã hoàn tất ảnh và video 15s cho cả 4 cảnh!")
+                st.rerun()
+            except Exception as exc:
+                st.error(f"Lỗi khi tự động tạo 4 cảnh 15s: {exc}")
 
     st.info(
         "**Cách hoạt động của Tab 3:**\n"
@@ -580,10 +657,10 @@ def _render_tab_watch_folder(active_ep: str | None) -> None:
                     st.code(scene_script.video_prompt_en, language=None)
 
             # Hàng nút hành động trực tiếp cho từng cảnh
-            act1, act2, act3 = st.columns(3)
+            act1, act2, act3, act4 = st.columns(4)
             with act1:
                 if st.button(
-                    f"🎨 Tạo 2 ảnh AI (Cảnh {idx:02d})",
+                    f"🎨 Tạo 2 ảnh AI",
                     key=f"gen_img_{active_ep}_{idx}",
                     disabled=scene_script is None,
                     use_container_width=True,
@@ -614,7 +691,27 @@ def _render_tab_watch_folder(active_ep: str | None) -> None:
 
             with act2:
                 if st.button(
-                    f"🎥 Tạo clip AI Veo (Cảnh {idx:02d})",
+                    f"🖼️ Ảnh mẫu 0đ",
+                    key=f"gen_local_{active_ep}_{idx}",
+                    use_container_width=True,
+                ):
+                    try:
+                        p_a = paths["inbox"] / f"scene_{idx:02d}_a.png"
+                        p_b = paths["inbox"] / f"scene_{idx:02d}_b.png"
+                        generate_local_storyboard_images(
+                            scene_index=idx,
+                            scene_title_vi=scene_script.scene_title_vi if scene_script else f"Cảnh {idx}",
+                            output_a=p_a,
+                            output_b=p_b,
+                        )
+                        st.success(f"Đã ghép 2 ảnh mẫu Bắp & Bối 0đ cho Cảnh {idx:02d}!")
+                        st.rerun()
+                    except Exception as exc:
+                        st.error(f"Lỗi tạo ảnh mẫu: {exc}")
+
+            with act3:
+                if st.button(
+                    f"🎥 Tạo clip Veo",
                     key=f"gen_veo_{active_ep}_{idx}",
                     disabled=scene_script is None,
                     use_container_width=True,
@@ -636,9 +733,9 @@ def _render_tab_watch_folder(active_ep: str | None) -> None:
                         except Exception as exc:
                             st.error(str(exc))
 
-            with act3:
+            with act4:
                 if st.button(
-                    f"🎬 Tạo video 15s (Cảnh {idx:02d})",
+                    f"🎬 Tạo video 15s",
                     key=f"build_15s_{active_ep}_{idx}",
                     type="primary",
                     disabled=not scene_info["ready"],
@@ -704,7 +801,7 @@ def _render_tab_watch_folder(active_ep: str | None) -> None:
                         st.caption(f"🖼️ {img_path.name}")
                         st.image(str(img_path), use_container_width=True)
 
-            if scene_15s_path.is_file():
+            if is_valid_media_file(scene_15s_path):
                 st.divider()
                 v15_col1, v15_col2 = st.columns([1, 1])
                 with v15_col1:
@@ -735,8 +832,8 @@ def _render_tab_subtitles(active_ep: str | None) -> None:
         return
 
     paths = get_episode_paths(active_ep)
-    if not paths["voice_full"].exists():
-        st.warning("Chưa có file `audio/voice_full.mp3`. Hãy hoàn thành Tab 2 trước.")
+    if not is_valid_media_file(paths["voice_full"]):
+        st.warning("Chưa có file `audio/voice_full.mp3` hợp lệ. Hãy hoàn thành Tab 2 trước.")
         return
 
     fonts = list_font_files()
@@ -776,7 +873,7 @@ def _render_tab_subtitles(active_ep: str | None) -> None:
             except Exception as exc:
                 st.error(f"Lỗi tạo phụ đề: {exc}")
 
-    if paths["captions_ass"].exists():
+    if is_valid_media_file(paths["captions_ass"], min_bytes=64):
         st.divider()
         st.subheader("Xem & chỉnh sửa nhanh nội dung phụ đề (.ass)")
         ass_content = paths["captions_ass"].read_text(encoding="utf-8-sig")
@@ -801,8 +898,8 @@ def _render_tab_export(active_ep: str | None) -> None:
     paths = get_episode_paths(active_ep)
     scenes = scan_inbox(active_ep)
     all_scenes_ok = all(s["ready"] for s in scenes)
-    has_voice = paths["voice_full"].is_file()
-    has_subs = paths["captions_ass"].is_file()
+    has_voice = is_valid_media_file(paths["voice_full"])
+    has_subs = is_valid_media_file(paths["captions_ass"], min_bytes=64)
 
     c_chk1, c_chk2, c_chk3 = st.columns(3)
     c_chk1.metric("Cảnh trong inbox/", f"{sum(1 for s in scenes if s['ready'])}/4")
@@ -857,7 +954,7 @@ def _render_tab_export(active_ep: str | None) -> None:
         except Exception as exc:
             st.error(f"Xuất video thất bại: {exc}")
 
-    if paths["final_video"].exists():
+    if is_valid_media_file(paths["final_video"]):
         st.divider()
         st.subheader("Xem lại thành phẩm Shorts 60 giây")
         col_v, col_meta = st.columns([1, 1])

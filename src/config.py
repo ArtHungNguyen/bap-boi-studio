@@ -206,6 +206,11 @@ def check_ffmpeg_available() -> tuple[bool, str]:
         return False, f"Lỗi khi kiểm tra FFmpeg: {exc}"
 
 
+def is_valid_media_file(path: Path | None, min_bytes: int = 256) -> bool:
+    """Kiểm tra file tồn tại và có dung lượng hợp lệ (tránh file 0 byte)."""
+    return path is not None and path.is_file() and path.stat().st_size >= min_bytes
+
+
 def list_episodes() -> list[str]:
     """Liệt kê tất cả mã tập phim trong thư mục episodes/ (mới nhất lên đầu)."""
     EPISODES_DIR.mkdir(parents=True, exist_ok=True)

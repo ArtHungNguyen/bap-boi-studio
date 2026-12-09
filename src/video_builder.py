@@ -23,6 +23,7 @@ from src.config import (
     find_ffmpeg,
     find_ffprobe,
     get_episode_paths,
+    is_valid_media_file,
     list_font_files,
 )
 
@@ -385,21 +386,23 @@ def _mix_audio_with_video(
     if not ffmpeg_bin:
         raise RuntimeError("Không tìm thấy FFmpeg.")
 
-    has_voice = voice_path is not None and voice_path.is_file()
-    has_bgm = bgm_path is not None and bgm_path.is_file() and bgm_volume > 0.0
+    has_voice = is_valid_media_file(voice_path)
+    has_bgm = is_valid_media_file(bgm_path) and bgm_volume > 0.0
 
     cmd = [ffmpeg_bin, "-y", "-i", str(merged_video)]
 
     if has_voice and has_bgm:
         cmd.extend(["-i", str(voice_path), "-stream_loop", "-1", "-i", str(bgm_path)])
         filter_complex = (
-            f"[1:a]aresample={AUDIO_SAMPLE_RATE},volume=1.0[v];"
+            f"[1:a]aresample={AUDIO_SAMPLE_RATE},apad=whole_dur={TOTAL_DURATION_SEC:.3f},volume=1.0[v];"
             f"[2:a]aresample={AUDIO_SAMPLE_RATE},volume={bgm_volume:.3f}[b];"
             f"[v][b]amix=inputs=2:duration=first:normalize=0[aout]"
         )
         cmd.extend(["-filter_complex", filter_complex, "-map", "0:v:0", "-map", "[aout]"])
     elif has_voice:
-        cmd.extend(["-i", str(voice_path), "-map", "0:v:0", "-map", "1:a:0"])
+        cmd.extend(["-i", str(voice_path)])
+        filter_complex = f"[1:a]aresample={AUDIO_SAMPLE_RATE},apad=whole_dur={TOTAL_DURATION_SEC:.3f}[aout]"
+        cmd.extend(["-filter_complex", filter_complex, "-map", "0:v:0", "-map", "[aout]"])
     elif has_bgm:
         cmd.extend(["-stream_loop", "-1", "-i", str(bgm_path)])
         filter_complex = f"[1:a]aresample={AUDIO_SAMPLE_RATE},volume={bgm_volume:.3f}[aout]"
@@ -529,7 +532,7 @@ def build_final_video(
     concat_clips(scene_clips, merged_60s, work_dir)
 
     _report("Đang trộn giọng lồng tiếng và nhạc nền...", 85)
-    voice_file = paths["voice_full"] if paths["voice_full"].is_file() else None
+    voice_file = paths["voice_full"] if is_valid_media_file(paths["voice_full"]) else None
     audio_mixed = work_dir / "mixed_60s.mp4"
     _mix_audio_with_video(
         merged_video=merged_60s,
@@ -541,7 +544,7 @@ def build_final_video(
 
     final_video = paths["final_video"]
     captions_ass = paths["captions_ass"]
-    if burn_subtitles and captions_ass.is_file():
+    if burn_subtitles and is_valid_media_file(captions_ass, min_bytes=64):
         _report("Đang đốt phụ đề karaoke chuẩn vùng an toàn Shorts...", 93)
         _burn_ass_subtitles(audio_mixed, captions_ass, final_video)
     else:
