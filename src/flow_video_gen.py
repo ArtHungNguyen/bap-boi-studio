@@ -18,6 +18,7 @@ from src.video_builder import normalize_video_clip, probe_media
 FLOW_WEB_URL = "https://labs.google/fx/tools/flow"
 
 FLOW_VIDEO_MODELS: dict[str, str] = {
+    "gemini-omni-1.2-flash": "Gemini Omni 1.2 Flash — Tạo thẳng 15s (~$0.07/s, rẻ hơn Veo 3.0)",
     "veo-3.1-fast-generate-001": "Veo 3.1 Fast — Google Flow API (tạo nhanh, giữ nhân vật)",
     "veo-3.1-generate-001": "Veo 3.1 Standard — Google Flow API (điện ảnh chi tiết cao)",
     "veo-3.1-generate-preview": "Veo 3.1 Preview — Google Flow API (bản xem trước)",
@@ -201,11 +202,13 @@ def generate_cinematic_scene_15s_flow(
 
     client = genai.Client(api_key=resolved_key)
     used_model = model_id or DEFAULT_FLOW_MODEL
+    is_omni = "omni" in used_model.lower()
+    shot1_duration = 15 if is_omni else 8
 
     try:
         shot1_cfg = types.GenerateVideosConfig(
             aspect_ratio=aspect_ratio,
-            duration_seconds=8,
+            duration_seconds=shot1_duration,
             reference_images=ingredients if ingredients else None,
         )
         try:
@@ -221,7 +224,7 @@ def generate_cinematic_scene_15s_flow(
                 first_img = ingredients[0].image
                 fallback_cfg = types.GenerateVideosConfig(
                     aspect_ratio=aspect_ratio,
-                    duration_seconds=8,
+                    duration_seconds=shot1_duration,
                 )
                 try:
                     op1 = _generate_videos_with_retry(
@@ -236,10 +239,17 @@ def generate_cinematic_scene_15s_flow(
             else:
                 raise
 
-        shot1_mp4 = flow_tmp / "shot1_8s.mp4"
+        shot1_mp4 = flow_tmp / f"shot1_{shot1_duration}s.mp4"
         shot1_video_obj, shot1_mp4 = _poll_and_save_generated_video(
             client, op1, shot1_mp4, poll_interval=poll_interval
         )
+
+        final_scene_mp4 = inbox_dir / f"scene_{scene_index:02d}.mp4"
+        if is_omni:
+            probe_s1 = probe_media(shot1_mp4)
+            if probe_s1.get("duration", 0.0) >= 13.5:
+                normalize_video_clip(shot1_mp4, final_scene_mp4, target_duration=15.0, preserve_audio=False)
+                return final_scene_mp4, f"{used_model} (15s trực tiếp)"
 
         # Bước 2A: Thử kéo dài video trực tiếp theo cơ chế Extend của Google Flow (Veo `video=`)
         extended_ok = False
@@ -262,7 +272,6 @@ def generate_cinematic_scene_15s_flow(
         except Exception:
             extended_ok = False
 
-        final_scene_mp4 = inbox_dir / f"scene_{scene_index:02d}.mp4"
         if extended_ok:
             normalize_video_clip(extended_mp4, final_scene_mp4, target_duration=15.0, preserve_audio=False)
             return final_scene_mp4, f"{used_model} (Ingredients + Extend)"

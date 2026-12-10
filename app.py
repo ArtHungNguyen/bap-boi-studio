@@ -610,18 +610,43 @@ def _render_tab_watch_folder(active_ep: str | None) -> None:
         video_source = st.radio(
             "Chọn công nghệ tạo thước phim 15s:",
             options=[
-                "🌊 Google Flow (Veo 3.1 Ingredients + Extend 15s / Flow Web)",
+                "🌐 Google Flow Web (Miễn phí/Credit cá nhân — kéo thả clip 15s)",
+                "🌊 Google Flow API / Omni 1.2 (Gemini Omni 1.2 Flash & Veo 3.1)",
                 "⚡ fal.ai Giá Rẻ Nhất (MiniMax Fast / Kling / Wan)",
             ],
             horizontal=True,
             key="tab3_video_source",
         )
-        use_flow_source = video_source.startswith("🌊")
+        use_flow_web_mode = video_source.startswith("🌐")
+        use_flow_api_mode = video_source.startswith("🌊")
+        use_flow_source = use_flow_web_mode or use_flow_api_mode
 
-        if use_flow_source:
+        if use_flow_web_mode:
+            fw1, fw2 = st.columns([2, 1])
+            with fw1:
+                st.info(
+                    "**Cách dùng Google Flow Web (0đ phí API):**\n"
+                    "1. Bấm **Mở Google Flow Web**, chọn ảnh `bap_ref.png` / `boi_ref.png` vào **Ingredients**.\n"
+                    "2. Copy **Prompt Shot 1 (8s)** & **Prompt Extend** ở từng cảnh bên dưới để tạo video.\n"
+                    "3. Kéo thả 1 hoặc nhiều clip MP4 vừa tải về vào ô thả file của cảnh — app tự ghép & chuẩn hóa đúng **15.0 giây**!"
+                )
+            with fw2:
+                st.write("")
+                st.link_button(
+                    "🌐 Mở Google Flow Web",
+                    FLOW_WEB_URL,
+                    type="primary",
+                    use_container_width=True,
+                )
+            flow_model_id = DEFAULT_FLOW_MODEL
+            use_flow_ingredients = True
+            fal_model_id = next(iter(FAL_VIDEO_MODELS.keys()))
+            shot_style = "continuity_chain"
+            img_src_mode = "character_or_gemini"
+        elif use_flow_api_mode:
             fl1, fl2, fl3 = st.columns([2, 1.3, 1.2])
             flow_model_id = fl1.selectbox(
-                "Model Google Flow (Veo API)",
+                "Model Google Flow / Omni 1.2 API",
                 options=list(FLOW_VIDEO_MODELS.keys()),
                 format_func=lambda k: FLOW_VIDEO_MODELS[k],
                 index=0,
@@ -630,7 +655,7 @@ def _render_tab_watch_folder(active_ep: str | None) -> None:
             use_flow_ingredients = fl2.checkbox(
                 "Giữ mặt Bắp & Bối (Ingredients)",
                 value=True,
-                help="Truyền tối đa 3 ảnh nhân vật gốc vào Veo 3.1 để giữ đồng nhất khuôn mặt.",
+                help="Truyền tối đa 3 ảnh nhân vật gốc vào Omni 1.2 / Veo 3.1 để giữ đồng nhất khuôn mặt.",
                 key="tab3_flow_ingredients",
             )
             with fl3:
@@ -638,22 +663,22 @@ def _render_tab_watch_folder(active_ep: str | None) -> None:
                 st.link_button("🌐 Mở Google Flow Web", FLOW_WEB_URL, use_container_width=True)
 
             if not has_gemini_key:
-                st.warning("⚠️ Chưa có `GEMINI_API_KEY` để gọi Flow API (bạn vẫn có thể dùng **Google Flow Web** miễn phí ở mỗi cảnh bên dưới).")
+                st.warning("⚠️ Chưa có `GEMINI_API_KEY` để gọi Omni 1.2 / Flow API (bạn có thể chuyển sang tab **🌐 Google Flow Web** ngay bên trên).")
             else:
-                st.caption("💡 Bấm nút tạo bằng **Google Flow** để chạy Veo 3.1 (8s + Extend 15s), hoặc mở **Google Flow Web** rồi kéo-thả 1–2 clip vào từng cảnh.")
+                st.caption("💡 **Omni 1.2** (`gemini-omni-1.2-flash`) có thể xuất thẳng 15s (rẻ hơn Veo 3.0 ~5–6 lần); **Veo 3.1** tự quay 8s + Extend 15s.")
 
             if st.button(
-                "🌊 Tạo cả 4 thước phim chuyển động 15s bằng Google Flow",
+                "🌊 Tạo cả 4 thước phim 15s bằng Google Flow API / Omni 1.2",
                 type="primary",
                 disabled=(script is None or not has_gemini_key),
                 use_container_width=True,
             ):
                 paths["inbox"].mkdir(parents=True, exist_ok=True)
                 paths["work"].mkdir(parents=True, exist_ok=True)
-                pbar = st.progress(0, text="Đang kết nối Google Flow (Veo 3.1)...")
+                pbar = st.progress(0, text="Đang kết nối Google Flow / Omni 1.2...")
                 try:
                     for idx, sc in enumerate(script.scenes, start=1):
-                        pbar.progress(int((idx - 1) * 25), text=f"Google Flow đang dựng Cảnh {idx}/4 (8s + Extend 15s)...")
+                        pbar.progress(int((idx - 1) * 25), text=f"Đang dựng Cảnh {idx}/4 ({flow_model_id})...")
                         generate_cinematic_scene_15s_flow(
                             scene_index=idx,
                             video_prompt_en=sc.video_prompt_en,
@@ -667,8 +692,8 @@ def _render_tab_watch_folder(active_ep: str | None) -> None:
                     for s_info in refreshed:
                         if s_info["ready"]:
                             build_scene_15s(s_info, paths["work"])
-                    pbar.progress(100, text="Hoàn tất 4 thước phim 15 giây từ Google Flow!")
-                    st.success("🎉 Đã tạo xong cả 4 thước phim 15s bằng Google Flow!")
+                    pbar.progress(100, text="Hoàn tất 4 thước phim 15 giây!")
+                    st.success("🎉 Đã tạo xong cả 4 thước phim 15s!")
                     st.rerun()
                 except Exception as exc:
                     st.error(str(exc))
@@ -834,15 +859,23 @@ def _render_tab_watch_folder(active_ep: str | None) -> None:
 
             act1, act2, act3, act4 = st.columns(4)
             with act1:
-                if use_flow_source:
+                if use_flow_web_mode:
+                    st.link_button(
+                        "🌐 Mở Flow Web",
+                        FLOW_WEB_URL,
+                        type="primary",
+                        use_container_width=True,
+                    )
+                elif use_flow_api_mode:
+                    btn_flow_label = "🌊 Thước phim 15s (Omni 1.2)" if "omni" in flow_model_id.lower() else "🌊 Thước phim 15s (Flow API)"
                     if st.button(
-                        "🌊 Thước phim 15s (Flow)",
+                        btn_flow_label,
                         key=f"gen_flow_{active_ep}_{idx}",
                         type="primary",
                         disabled=(scene_script is None or not has_gemini_key),
                         use_container_width=True,
                     ):
-                        with st.spinner(f"Google Flow (Veo 3.1) đang dựng thước phim 15s Cảnh {idx:02d}..."):
+                        with st.spinner(f"Đang dựng thước phim 15s Cảnh {idx:02d} bằng {flow_model_id}..."):
                             try:
                                 _, used_flow_desc = generate_cinematic_scene_15s_flow(
                                     scene_index=idx,
@@ -954,7 +987,10 @@ def _render_tab_watch_folder(active_ep: str | None) -> None:
                             st.error(f"Lỗi chuẩn hóa Cảnh {idx:02d}: {exc}")
 
             if use_flow_source and scene_script is not None:
-                with st.expander(f"🌊 Dùng Google Flow Web cho Cảnh {idx:02d} (8s + Extend 15s -> thả file vào đây)", expanded=False):
+                with st.expander(
+                    f"🌊 Dùng Google Flow Web cho Cảnh {idx:02d} (8s + Extend 15s -> thả file vào đây)",
+                    expanded=(use_flow_web_mode and not scene_info["ready"]),
+                ):
                     shot1_p, extend_p = build_flow_scenebuilder_prompts(
                         scene_script.video_prompt_en,
                         scene_script.image_prompt_en,

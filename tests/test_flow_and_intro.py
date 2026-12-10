@@ -202,6 +202,40 @@ def test_flow_api_native_extend_and_last_frame_fallback() -> None:
             assert meta_b["width"] == 1080 and meta_b["height"] == 1920
             assert 14.5 <= meta_b["duration"] <= 15.5
 
+        # Case C: Omni 1.2 tạo thẳng 15s chỉ với 1 lần gọi generate_videos
+        calls_c: list[dict] = []
+
+        class MockClientC:
+            def __init__(self, api_key: str):
+                self.models = self
+                self.operations = self
+
+            def generate_videos(self, **kwargs):
+                calls_c.append(kwargs)
+                vid_obj = SimpleNamespace(video_bytes=ext15_bytes)
+                return SimpleNamespace(done=True, error=None, response=SimpleNamespace(generated_videos=[SimpleNamespace(video=vid_obj)]))
+
+            def get(self, op):
+                return op
+
+        with patch("src.flow_video_gen.genai.Client", MockClientC):
+            out_c, desc_c = generate_cinematic_scene_15s_flow(
+                scene_index=3,
+                video_prompt_en="Bap and Boi laugh together",
+                image_prompt_en="3D Pixar sunny backyard",
+                inbox_dir=tmp / "inbox_c",
+                work_dir=tmp / "work_c",
+                model_id="gemini-omni-1.2-flash",
+                api_key="test-flow-key",
+                poll_interval=0.01,
+            )
+            assert "15s" in desc_c
+            assert len(calls_c) == 1
+            assert calls_c[0]["config"].duration_seconds == 15
+            meta_c = probe_media(out_c)
+            assert meta_c["width"] == 1080 and meta_c["height"] == 1920
+            assert 14.5 <= meta_c["duration"] <= 15.5
+
 
 if __name__ == "__main__":
     test_intro_upload_with_and_without_audio_and_reset()
