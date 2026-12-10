@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import json
 import math
+import shutil
 import struct
 import subprocess
 import tempfile
@@ -21,6 +23,7 @@ from src.config import (
     VIDEO_HEIGHT,
     VIDEO_WIDTH,
     find_ffmpeg,
+    find_ffprobe,
     is_valid_media_file,
     list_font_files,
 )
@@ -294,15 +297,54 @@ def ensure_default_intro(output_path: Path = DEFAULT_INTRO_PATH) -> Path:
     return output_path
 
 
+def _has_audio_stream(video_path: Path) -> bool:
+    """Kiểm tra file video có chứa luồng âm thanh hay không."""
+    ffprobe_bin = find_ffprobe()
+    if ffprobe_bin:
+        cmd = [
+            ffprobe_bin,
+            "-v",
+            "quiet",
+            "-print_format",
+            "json",
+            "-show_streams",
+            "-select_streams",
+            "a",
+            str(video_path),
+        ]
+        res = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
+        if res.returncode == 0 and res.stdout.strip():
+            try:
+                data = json.loads(res.stdout)
+                return len(data.get("streams", [])) > 0
+            except Exception:
+                pass
+
+    ffmpeg_bin = find_ffmpeg()
+    if ffmpeg_bin:
+        res = subprocess.run(
+            [ffmpeg_bin, "-i", str(video_path)],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+        )
+        return "Audio:" in (res.stderr or "")
+    return False
+
+
 def save_custom_intro(
     uploaded_bytes: bytes,
     ext: str = ".mp4",
     dest_path: Path = DEFAULT_INTRO_PATH,
+    also_set_default: bool = True,
 ) -> Path:
-    """Chuẩn hóa video Intro do người dùng tải lên về chuẩn 1080x1920 30fps và lưu làm mặc định."""
+    """Chuẩn hóa video Intro do người dùng tải lên về chuẩn 1080x1920 30fps 1 luồng audio stereo và lưu làm mặc định."""
     ffmpeg_bin = find_ffmpeg()
     if not ffmpeg_bin:
         raise RuntimeError("Không tìm thấy FFmpeg để chuẩn hóa video Intro.")
+    if not uploaded_bytes or len(uploaded_bytes) < 512:
+        raise ValueError("File video Intro tải lên bị rỗng hoặc quá nhỏ.")
 
     dest_path.parent.mkdir(parents=True, exist_ok=True)
     tmp_out = dest_path.with_name(f"{dest_path.stem}.tmp.mp4")
@@ -313,58 +355,102 @@ def save_custom_intro(
         in_path = Path(tmp_in.name)
 
     try:
+        has_audio = _has_audio_stream(in_path)
         vf = (
             f"scale={VIDEO_WIDTH}:{VIDEO_HEIGHT}:force_original_aspect_ratio=increase,"
             f"crop={VIDEO_WIDTH}:{VIDEO_HEIGHT},"
             f"fps={VIDEO_FPS},setsar=1,format=yuv420p"
         )
-        # Dùng luồng audio gốc nếu có, hoặc trộn với im lặng để luôn có audio stereo 48kHz
-        cmd = [
-            ffmpeg_bin,
-            "-y",
-            "-i",
-            str(in_path),
-            "-f",
-            "lavfi",
-            "-i",
-            f"anullsrc=channel_layout=stereo:sample_rate={AUDIO_SAMPLE_RATE}",
-            "-filter_complex",
-            f"[0:v]{vf}[vout]",
-            "-map",
-            "[vout]",
-            "-map",
-            "0:a?",
-            "-map",
-            "1:a",
-            "-shortest",
-            "-t",
-            "12.0",
-            "-c:v",
-            "libx264",
-            "-profile:v",
-            "high",
-            "-pix_fmt",
-            "yuv420p",
-            "-r",
-            str(VIDEO_FPS),
-            "-c:a",
-            "aac",
-            "-ar",
-            str(AUDIO_SAMPLE_RATE),
-            "-ac",
-            str(AUDIO_CHANNELS),
-            "-b:a",
-            AUDIO_BITRATE,
-            "-movflags",
-            "+faststart",
-            str(tmp_out),
-        ]
+        if has_audio:
+            cmd = [
+                ffmpeg_bin,
+                "-y",
+                "-i",
+                str(in_path),
+                "-filter_complex",
+                f"[0:v]{vf}[vout];[0:a:0]aresample={AUDIO_SAMPLE_RATE},aformat=channel_layouts=stereo[aout]",
+                "-map",
+                "[vout]",
+                "-map",
+                "[aout]",
+                "-t",
+                "15.0",
+                "-c:v",
+                "libx264",
+                "-profile:v",
+                "high",
+                "-pix_fmt",
+                "yuv420p",
+                "-r",
+                str(VIDEO_FPS),
+                "-c:a",
+                "aac",
+                "-ar",
+                str(AUDIO_SAMPLE_RATE),
+                "-ac",
+                str(AUDIO_CHANNELS),
+                "-b:a",
+                AUDIO_BITRATE,
+                "-movflags",
+                "+faststart",
+                str(tmp_out),
+            ]
+        else:
+            cmd = [
+                ffmpeg_bin,
+                "-y",
+                "-i",
+                str(in_path),
+                "-f",
+                "lavfi",
+                "-i",
+                f"anullsrc=channel_layout=stereo:sample_rate={AUDIO_SAMPLE_RATE}",
+                "-filter_complex",
+                f"[0:v]{vf}[vout]",
+                "-map",
+                "[vout]",
+                "-map",
+                "1:a:0",
+                "-shortest",
+                "-t",
+                "15.0",
+                "-c:v",
+                "libx264",
+                "-profile:v",
+                "high",
+                "-pix_fmt",
+                "yuv420p",
+                "-r",
+                str(VIDEO_FPS),
+                "-c:a",
+                "aac",
+                "-ar",
+                str(AUDIO_SAMPLE_RATE),
+                "-ac",
+                str(AUDIO_CHANNELS),
+                "-b:a",
+                AUDIO_BITRATE,
+                "-movflags",
+                "+faststart",
+                str(tmp_out),
+            ]
+
         res = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
         if res.returncode != 0 or not is_valid_media_file(tmp_out, min_bytes=1024):
             tmp_out.unlink(missing_ok=True)
             raise RuntimeError(f"Không chuẩn hóa được video Intro tải lên:\n{res.stderr}")
         tmp_out.replace(dest_path)
+
+        if also_set_default and dest_path.resolve() != DEFAULT_INTRO_PATH.resolve():
+            DEFAULT_INTRO_PATH.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(dest_path, DEFAULT_INTRO_PATH)
     finally:
         in_path.unlink(missing_ok=True)
 
     return dest_path
+
+
+def reset_default_intro() -> Path:
+    """Xóa Intro tùy chỉnh và tạo lại Intro hoạt hình Bắp & Bối mặc định."""
+    DEFAULT_INTRO_PATH.unlink(missing_ok=True)
+    return ensure_default_intro(DEFAULT_INTRO_PATH)
