@@ -129,8 +129,8 @@ def ensure_default_intro(output_path: Path = DEFAULT_INTRO_PATH) -> Path:
 
     bap_ref = CHARACTERS_DIR / "bap_ref.png"
     boi_ref = CHARACTERS_DIR / "boi_ref.png"
-    card1 = _prepare_card(bap_ref, (430, 560), radius=46) if bap_ref.is_file() else None
-    card2 = _prepare_card(boi_ref, (430, 560), radius=46) if boi_ref.is_file() else None
+    card1 = _prepare_card(boi_ref, (430, 560), radius=46) if boi_ref.is_file() else None
+    card2 = _prepare_card(bap_ref, (430, 560), radius=46) if bap_ref.is_file() else None
 
     title_font = _load_vietnamese_font(78)
     sub_font = _load_vietnamese_font(42)
@@ -257,14 +257,14 @@ def ensure_default_intro(output_path: Path = DEFAULT_INTRO_PATH) -> Path:
                     )
                     draw.text(
                         (540, banner_y + 72),
-                        "BẮP BỐI CHANNEL",
+                        "BỐI BẮP CHANNEL",
                         font=title_font,
                         fill=(235, 75, 50),
                         anchor="mm",
                     )
                     draw.text(
                         (540, banner_y + 152),
-                        "Hoạt hình 3D gia đình vui nhộn",
+                        "Chị Bối 4 tuổi & Em Bắp 4 tháng tuổi",
                         font=sub_font,
                         fill=(60, 60, 75),
                         anchor="mm",

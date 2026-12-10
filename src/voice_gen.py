@@ -23,7 +23,7 @@ from src.config import (
 )
 
 VOICE_OPTIONS: dict[str, str] = {
-    "vi-VN-HoaiMyNeural": "Nữ - Hoài Mỹ (tươi sáng, dễ chỉnh thành giọng chị Bắp)",
+    "vi-VN-HoaiMyNeural": "Nữ - Hoài Mỹ (tươi sáng, hợp giọng chị Bối 4 tuổi & kể chuyện)",
     "vi-VN-NamMinhNeural": "Nam - Nam Minh (ấm áp, hợp dẫn chuyện gia đình)",
 }
 

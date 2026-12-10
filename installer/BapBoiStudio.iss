@@ -1,6 +1,6 @@
-﻿#define MyAppName "Bắp Bối Studio"
-#define MyAppVersion "1.0.0"
-#define MyAppPublisher "Bắp Bối Channel"
+﻿#define MyAppName "Bối Bắp Studio"
+#define MyAppVersion "2.0.0"
+#define MyAppPublisher "Bối Bắp Channel"
 #define MyAppExeName "BapBoiStudio.exe"
 
 [Setup]

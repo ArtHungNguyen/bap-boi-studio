@@ -1,21 +1,21 @@
 {
-  "channel_name": "Bắp Bối Channel",
-  "target_audience": "Gia đình, phụ huynh và người lớn (góc nhìn nhật ký nuôi con & hài hước đời thường; tránh thiết kế thuần cho trẻ nhỏ để không bị gắn nhãn Made for Kids nếu nội dung hướng đến phụ huynh)",
+  "channel_name": "Bối Bắp Channel",
+  "target_audience": "Gia đình, phụ huynh và người lớn (góc nhìn nhật ký nuôi con & hài hước đời thường giữa chị gái 4 tuổi và em trai sơ sinh 4 tháng tuổi)",
   "style_vi": "Hoạt hình 3D phong cách Pixar/Disney ấm áp, ánh sáng tự nhiên trong căn hộ gia đình Việt Nam hiện đại, màu sắc tươi sáng, biểu cảm sinh động, tỷ lệ khung hình dọc 9:16.",
   "style_en": "3D Pixar-Disney style animation, warm natural indoor lighting in a cozy modern Vietnamese family home, vibrant pastel-warm colors, expressive stylized characters, cinematic shallow depth of field, vertical 9:16 framing.",
   "characters": {
-    "bap": {
-      "name": "Bắp",
-      "role_vi": "Chị gái (~5 tuổi), lanh lợi, hay pha trò và thích làm người lớn",
-      "appearance_vi": "Bé gái khoảng 5 tuổi, tóc nâu sẫm buộc hai chùm dễ thương, mặc áo thun trắng có họa tiết trái tim nhỏ ở ngực và váy jean xanh, đi dép/tất gọn gàng.",
-      "appearance_en": "Bap, a cute 5-year-old Vietnamese little girl with big expressive dark eyes, dark brown hair tied in two neat playful pigtails, wearing a crisp white t-shirt with a small cute red heart print on the chest and a blue denim skirt."
-    },
     "boi": {
       "name": "Bối",
-      "role_vi": "Em bé (~2-3 tuổi), má phúng phính, ngây thơ và hay cười khúc khích",
-      "appearance_vi": "Em bé khoảng 2-3 tuổi, khuôn mặt tròn má phúng phính đáng yêu, mặc bộ yếm màu vàng tươi nổi bật bên ngoài áo thun sáng màu.",
-      "appearance_en": "Boi, an adorable chubby-cheeked 2-to-3-year-old Vietnamese toddler with rosy cheeks and bright curious eyes, wearing bright yellow overalls over a soft light-colored shirt."
+      "role_vi": "Chị gái (4 tuổi), lanh lợi, dịu dàng, hay dỗ dành, chăm sóc và bày trò chơi cùng em trai Bắp",
+      "appearance_vi": "Bé gái 4 tuổi dễ thương, tóc nâu sẫm buộc hai chùm gọn gàng, mặc áo thun trắng có họa tiết trái tim nhỏ ở ngực và váy jean xanh, biểu cảm hiền dịu, lanh lợi.",
+      "appearance_en": "Boi, a cute 4-year-old Vietnamese little girl (older sister), big expressive dark eyes, dark brown hair tied in two neat playful pigtails, wearing a crisp white t-shirt with a small cute red heart print on the chest and a blue denim skirt."
+    },
+    "bap": {
+      "name": "Bắp",
+      "role_vi": "Em trai (4 tháng tuổi), em bé sơ sinh má phúng phính, chưa biết nói và chưa biết đi, hay cười toe toét, bập bẹ 'ơ a' và khua tay chân đáng yêu",
+      "appearance_vi": "Bé trai sơ sinh 4 tháng tuổi, khuôn mặt tròn má phúng phính đáng yêu, tóc tơ mềm, mặc bộ body/yếm em bé màu vàng tươi nổi bật, nằm trên thảm chơi/nôi hoặc ngồi tựa được chị Bối chơi cùng.",
+      "appearance_en": "Bap, an adorable 4-month-old Vietnamese baby boy (younger brother), chubby rosy cheeks, soft fine baby hair, wearing a cute bright yellow baby romper/overalls, lying on a soft playmat/crib or sitting supported, kicking tiny feet and giggling happily (infant, cannot walk or talk yet)."
     }
   },
-  "consistency_notes_en": "Keep exact same facial features, hairstyles, and outfits for Bap (white heart t-shirt + blue denim skirt + two pigtails) and Boi (bright yellow overalls + chubby cheeks) across all 4 scenes."
+  "consistency_notes_en": "Always maintain exact ages and roles across all 4 scenes: Boi is the 4-year-old older sister (white heart t-shirt + blue denim skirt + two pigtails), and Bap is the 4-month-old baby boy (bright yellow baby romper + chubby cheeks, infant size much smaller than Boi)."
 }

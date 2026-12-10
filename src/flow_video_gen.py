@@ -35,8 +35,8 @@ def build_flow_scenebuilder_prompts(video_prompt_en: str, image_prompt_en: str) 
 
     shot1_prompt = (
         "Cinematic vertical 9:16 3D Pixar-Disney animated film shot, smooth fluid camera motion, "
-        "expressive natural body and facial animation, warm cozy lighting, shallow depth of field, "
-        "strictly no overlaid text or subtitles. "
+        "expressive natural body and facial animation (4-year-old sister Boi and 4-month-old baby brother Bap), "
+        "warm cozy lighting, shallow depth of field, strictly no overlaid text or subtitles. "
         f"{visual_ctx} {base_motion}"
     ).strip()
 

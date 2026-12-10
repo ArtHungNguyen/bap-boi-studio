@@ -1,8 +1,8 @@
-# Bắp Bối Studio — Project Rules
+# Bối Bắp Studio — Project Rules
 
 ## Ngôn ngữ & Vai trò
 - Luôn giao tiếp, giải thích và viết giao diện (UI) bằng tiếng Việt rõ ràng, dễ hiểu cho người mới.
-- Dự án này là ứng dụng desktop chạy local trên Windows bằng Python + Streamlit + FFmpeg để sản xuất YouTube Shorts 60 giây (ghép từ 4 cảnh x 15 giây) cho kênh hoạt hình 3D "Bắp Bối Channel".
+- Dự án này là ứng dụng desktop chạy local trên Windows bằng Python + Streamlit + FFmpeg để sản xuất YouTube Shorts 60 giây (ghép từ 4 cảnh x 15 giây) cho kênh hoạt hình 3D "Bối Bắp Channel" (Chị gái Bối 4 tuổi & Em trai Bắp 4 tháng tuổi).
 
 ## Ràng buộc kỹ thuật bắt buộc
 1. **Gemini API**: Chỉ dùng SDK chính thức `google-genai` (`from google import genai`). Tuyệt đối không dùng thư viện cũ `google-generativeai`. Mặc định dùng model miễn phí `gemini-3.8-flash` (có fallback sang `gemini-3.5-flash-lite` khi gặp lỗi 429). Dùng Pydantic `response_schema` để ép đầu ra JSON chuẩn.

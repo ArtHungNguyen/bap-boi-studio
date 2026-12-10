@@ -1,4 +1,4 @@
-"""Giao diện điều khiển chính của Bắp Bối Studio (Gói 1 — Watch Folder siêu tiết kiệm)."""
+﻿"""Giao diện điều khiển chính của Bắp Bối Studio (Gói 1 — Watch Folder siêu tiết kiệm)."""
 
 from __future__ import annotations
 
@@ -71,9 +71,10 @@ from src.voice_gen import (
 )
 
 st.set_page_config(
-    page_title="Bắp Bối Studio — YouTube Shorts 60s",
+    page_title="Bối Bắp Studio — Xưởng Shorts 60s",
     page_icon="🎬",
     layout="wide",
+    initial_sidebar_state="expanded",
 )
 
 
@@ -97,7 +98,7 @@ def _check_mobile_password() -> None:
     if st.session_state.get("authenticated_user"):
         return
 
-    st.title("🔒 Bắp Bối Studio — Đăng nhập")
+    st.title("🔒 Bối Bắp Studio — Đăng nhập")
     st.caption("Ứng dụng đang được bảo vệ bằng mật khẩu (`APP_PASSWORD`).")
     entered = st.text_input("Nhập mật khẩu truy cập", type="password", key="login_pw_input")
     if st.button("🔓 Mở ứng dụng", type="primary"):
@@ -113,11 +114,32 @@ def _set_sample_idea(text: str) -> None:
     st.session_state["idea_input"] = text
 
 
+def _handle_auto_intro_upload(up_file, prefix: str) -> None:
+    """Tự động chuẩn hóa và lưu video Intro làm mặc định ngay khi người dùng vừa chọn file."""
+    if up_file is None:
+        return
+    data = up_file.getvalue()
+    fp = f"{prefix}:{up_file.name}:{len(data)}"
+    if st.session_state.get("intro_upload_err_fp") == fp:
+        return
+    intro_nonce = st.session_state.get("intro_up_nonce", 0)
+    with st.spinner("Đang tự động chuẩn hóa & lưu Video Intro mặc định (1080×1920)..."):
+        try:
+            ext = Path(up_file.name).suffix.lower() or ".mp4"
+            save_custom_intro(data, ext=ext, dest_path=DEFAULT_INTRO_PATH)
+            st.session_state["intro_up_nonce"] = intro_nonce + 1
+            st.session_state["intro_flash_msg"] = f"Đã lưu `{up_file.name}` làm Video Intro mặc định!"
+            st.rerun()
+        except Exception as exc:
+            st.session_state["intro_upload_err_fp"] = fp
+            st.error(f"Lỗi lưu Intro: {exc}")
+
+
 def _render_sidebar() -> str | None:
-    """Thanh bên trái: kiểm tra môi trường, nhập API key và chọn tập phim."""
+    """Thanh bên trái: kiểm tra môi trường, hồ sơ Bối & Bắp, API key và chọn tập phim."""
     with st.sidebar:
-        st.title("🎬 Bắp Bối Studio")
-        st.caption("Gói 1 — Watch Folder siêu tiết kiệm (60s Shorts)")
+        st.title("🎬 Bối Bắp Studio")
+        st.caption("👧 Chị Bối (4 tuổi) · 👶 Em Bắp (4 tháng tuổi)")
 
         st.subheader("1. Trạng thái hệ thống")
         ffmpeg_ok, ffmpeg_msg = check_ffmpeg_available()
@@ -140,16 +162,16 @@ def _render_sidebar() -> str | None:
                 type="password",
                 key="sidebar_api_key_input",
             )
-            if st.button("💾 Lưu API Key vào .env", use_container_width=True):
+            if st.button("💾 Lưu API Key vào .env", width="stretch"):
                 save_api_key_to_env(new_key)
                 st.success("Đã lưu GEMINI_API_KEY vào file .env!")
                 st.rerun()
 
         fal_key = get_fal_api_key()
         if fal_key:
-            st.success("✅ Đã cấu hình FAL_KEY (tạo phim chuyển động 15s)")
+            st.success("✅ Đã cấu hình FAL_KEY (fal.ai)")
         else:
-            st.info("ℹ️ Chưa có FAL_KEY (cần khi tạo thước phim chuyển động AI giá rẻ)")
+            st.info("ℹ️ Chưa có FAL_KEY (tùy chọn tạo video AI giá rẻ)")
 
         with st.expander("🎥 Nhập FAL_KEY (Tạo video chuyển động giá rẻ — fal.ai)", expanded=False):
             st.caption("Lấy API key tại `https://fal.ai/dashboard/keys` (MiniMax Fast chỉ ~$0.017/giây ≈ 6.500đ/cảnh 15s).")
@@ -159,7 +181,7 @@ def _render_sidebar() -> str | None:
                 type="password",
                 key="sidebar_fal_key_input",
             )
-            if st.button("💾 Lưu FAL_KEY vào .env", use_container_width=True):
+            if st.button("💾 Lưu FAL_KEY vào .env", width="stretch"):
                 save_fal_key_to_env(new_fal)
                 st.success("Đã lưu FAL_KEY vào file .env!")
                 st.rerun()
@@ -180,34 +202,24 @@ def _render_sidebar() -> str | None:
                 type=["mp4", "mov", "mkv", "webm"],
                 key=f"sidebar_intro_upload_{intro_nonce}",
             )
-            if up_intro is not None:
-                data = up_intro.getvalue()
-                fp = f"sb:{up_intro.name}:{len(data)}"
-                if st.session_state.get("intro_upload_err_fp") != fp:
-                    with st.spinner("Đang tự động chuẩn hóa & lưu Video Intro mặc định (1080×1920)..."):
-                        try:
-                            ext = Path(up_intro.name).suffix.lower() or ".mp4"
-                            save_custom_intro(data, ext=ext, dest_path=DEFAULT_INTRO_PATH)
-                            st.session_state["intro_up_nonce"] = intro_nonce + 1
-                            st.session_state["intro_flash_msg"] = f"Đã lưu `{up_intro.name}` làm Video Intro mặc định!"
-                            st.rerun()
-                        except Exception as exc:
-                            st.session_state["intro_upload_err_fp"] = fp
-                            st.error(f"Lỗi lưu Intro: {exc}")
-            if st.button("🔄 Khôi phục Intro hoạt hình Bắp Bối gốc", key="sb_reset_intro", use_container_width=True):
+            _handle_auto_intro_upload(up_intro, "sb")
+            if st.button("🔄 Khôi phục Intro hoạt hình Bối Bắp gốc", key="sb_reset_intro", width="stretch"):
                 reset_default_intro()
                 st.session_state["intro_up_nonce"] = intro_nonce + 1
-                st.session_state["intro_flash_msg"] = "Đã khôi phục Intro hoạt hình Bắp & Bối gốc!"
+                st.session_state["intro_flash_msg"] = "Đã khôi phục Intro hoạt hình Bối & Bắp gốc!"
                 st.rerun()
 
         bap_ref = CHARACTERS_DIR / "bap_ref.png"
         boi_ref = CHARACTERS_DIR / "boi_ref.png"
         if bap_ref.exists() and boi_ref.exists():
-            st.success("✅ Đã có ảnh gốc Bắp & Bối")
+            with st.expander("👧👶 Hồ sơ nhân vật Bối & Bắp", expanded=False):
+                c_r1, c_r2 = st.columns(2)
+                c_r1.image(str(boi_ref), caption="Chị Bối (4 tuổi)", width="stretch")
+                c_r2.image(str(bap_ref), caption="Em Bắp (4 tháng)", width="stretch")
         else:
             st.info(
-                "ℹ️ Chưa thấy `bap_ref.png` / `boi_ref.png` trong `assets/characters/`. "
-                "Hãy chép ảnh chuẩn 2 bé vào đó để giữ đồng nhất mặt trên Kling/PixVerse."
+                "ℹ️ Chưa thấy `boi_ref.png` / `bap_ref.png` trong `assets/characters/`. "
+                "Hãy chép ảnh chuẩn 2 bé vào đó để giữ đồng nhất khuôn mặt."
             )
 
         st.divider()
@@ -247,20 +259,23 @@ def _render_sidebar() -> str | None:
 def _render_tab_script(active_ep: str | None) -> None:
     """Tab 1: Sinh kịch bản 4x15s từ ý tưởng chữ hoặc phân tích ảnh AI bằng Gemini API."""
     st.header("Tab 1 — Lên kịch bản 4 cảnh × 15 giây (Chi phí 0đ)")
-    st.write(
-        "Chọn nhập 1 câu ý tưởng **hoặc** tải lên 1–4 ảnh đã tạo bằng AI để Gemini phân tích chi tiết "
-        "(nhân vật, biểu cảm, trang phục, bối cảnh) rồi dựng kịch bản 4 phân đoạn × 15 giây."
+    st.info(
+        "**Vai vế cố định:** 👧 **Chị Bối (4 tuổi)** biết nói chuyện, lanh lợi, hay chăm & bày trò chơi cùng em; "
+        "👶 **Em Bắp (4 tháng tuổi)** là em bé sơ sinh chỉ cười toe toét, bập bẹ 'ơ a' & khua tay chân đáng yêu.",
+        icon="🎭",
     )
 
-    gen_mode = st.radio(
+    gen_mode = st.segmented_control(
         "Chọn nguồn dựng kịch bản",
         options=[
             "✍️ Tạo kịch bản từ ý tưởng (chữ)",
             "🖼️ Đưa ảnh AI — Phân tích & Dựng kịch bản",
         ],
-        horizontal=True,
+        default="✍️ Tạo kịch bản từ ý tưởng (chữ)",
         key="script_gen_mode",
     )
+    if not gen_mode:
+        gen_mode = "✍️ Tạo kịch bản từ ý tưởng (chữ)"
 
     with st.expander("⚙️ Tùy chọn model Gemini (mặc định bậc miễn phí)"):
         c1, c2 = st.columns(2)
@@ -271,30 +286,30 @@ def _render_tab_script(active_ep: str | None) -> None:
         col_s1, col_s2, col_s3 = st.columns(3)
         with col_s1:
             st.button(
-                "💡 Ý tưởng mẫu 1: Chia bánh",
+                "💡 Mẫu 1: Chị Bối tập làm bác sĩ",
                 on_click=_set_sample_idea,
-                args=("Bắp chia bánh cho Bối nhưng lỡ ăn mất miếng to nhất",),
-                use_container_width=True,
+                args=("Chị Bối 4 tuổi tập làm bác sĩ khám bệnh cho em Bắp 4 tháng tuổi đang nằm nôi cười toe toét",),
+                width="stretch",
             )
         with col_s2:
             st.button(
-                "💡 Ý tưởng mẫu 2: Tự mặc đồ",
+                "💡 Mẫu 2: Trò ú òa dỗ em",
                 on_click=_set_sample_idea,
-                args=("Bối lần đầu tự mặc đồ đi mẫu giáo và cái kết ngược đời",),
-                use_container_width=True,
+                args=("Chị Bối bày trò ú òa chọc em Bắp 4 tháng tuổi cười khúc khích không ngừng",),
+                width="stretch",
             )
         with col_s3:
             st.button(
-                "💡 Ý tưởng mẫu 3: Trốn ngủ trưa",
+                "💡 Mẫu 3: Đòi cho em uống sữa",
                 on_click=_set_sample_idea,
-                args=("Hai chị em Bắp Bối rủ nhau trốn ngủ trưa đi mở tủ lạnh",),
-                use_container_width=True,
+                args=("Chị Bối đòi tự cầm bình cho em Bắp uống sữa và cái kết lấm lem hài hước",),
+                width="stretch",
             )
 
         idea_text = st.text_area(
             "Ý tưởng tập phim mới",
             key="idea_input",
-            placeholder="Ví dụ: Bắp dạy Bối đếm số từ 1 đến 5 để xin mẹ thêm kẹo...",
+            placeholder="Ví dụ: Chị Bối 4 tuổi kể chuyện cổ tích cho em Bắp 4 tháng tuổi nghe nhưng ngủ gật trước em...",
             height=90,
         )
 
@@ -302,7 +317,7 @@ def _render_tab_script(active_ep: str | None) -> None:
             if not idea_text.strip():
                 st.error("Vui lòng nhập ý tưởng tập phim trước.")
             else:
-                with st.spinner("Đang nhờ Gemini biên kịch 4 cảnh x 15s cho Bắp & Bối..."):
+                with st.spinner("Đang nhờ Gemini biên kịch 4 cảnh x 15s cho chị Bối & em Bắp..."):
                     try:
                         script_obj, used_model = generate_episode_script(
                             idea_vi=idea_text,
@@ -330,7 +345,7 @@ def _render_tab_script(active_ep: str | None) -> None:
             thumb_cols = st.columns(min(len(uploaded_imgs), 4))
             for idx, img_file in enumerate(uploaded_imgs):
                 with thumb_cols[idx % 4]:
-                    st.image(img_file.getvalue(), caption=f"Ảnh {idx + 1}: {img_file.name}", use_container_width=True)
+                    st.image(img_file.getvalue(), caption=f"Ảnh {idx + 1}: {img_file.name}", width="stretch")
 
         extra_hint = st.text_area(
             "Gợi ý thêm về câu chuyện hoặc góc nhìn (không bắt buộc)",
@@ -390,7 +405,7 @@ def _render_tab_script(active_ep: str | None) -> None:
                 ref_cols = st.columns(min(len(ref_images), 4))
                 for idx, ref_path in enumerate(ref_images):
                     with ref_cols[idx % 4]:
-                        st.image(str(ref_path), caption=ref_path.name, use_container_width=True)
+                        st.image(str(ref_path), caption=ref_path.name, width="stretch")
             if script.image_analysis_vi.strip():
                 st.markdown("**Phân tích chi tiết từ Gemini:**")
                 st.write(script.image_analysis_vi)
@@ -483,14 +498,21 @@ def _render_tab_voice(active_ep: str | None) -> None:
     script = load_episode_script(active_ep)
     default_text = script.full_dialogue_vi if script else ""
 
-    mode = st.radio(
+    mode = st.segmented_control(
         "Chọn cách tạo giọng đọc",
         options=[
             "Chế độ A — Tự động bằng AI miễn phí (edge-tts)",
-            "Chế độ B — Tự thu âm & Đổi tông em bé bằng FFmpeg (An toàn bật kiếm tiền nhất)",
+            "Chế độ B — Tự thu âm & Đổi tông em bé bằng FFmpeg",
         ],
-        horizontal=False,
+        default="Chế độ A — Tự động bằng AI miễn phí (edge-tts)",
+        key=f"voice_mode_{active_ep}",
     )
+    if not mode:
+        mode = "Chế độ A — Tự động bằng AI miễn phí (edge-tts)"
+
+    if script is not None:
+        w_cnt = script.total_word_count
+        st.caption(f"📝 Độ dài lời thoại kịch bản: **{w_cnt} từ** (ước tính ~{w_cnt / 2.6:.0f}s đọc tự nhiên)")
 
     if mode.startswith("Chế độ A"):
         narration = st.text_area(
@@ -607,16 +629,18 @@ def _render_tab_watch_folder(active_ep: str | None) -> None:
     # Khối chọn nguồn tạo thước phim chuyển động thực sự 15s (Google Flow / fal.ai)
     with st.container(border=True):
         st.subheader("🎥 Nguồn tạo thước phim chuyển động điện ảnh 15 giây")
-        video_source = st.radio(
+        video_source = st.segmented_control(
             "Chọn công nghệ tạo thước phim 15s:",
             options=[
-                "🌐 Google Flow Web (Miễn phí/Credit cá nhân — kéo thả clip 15s)",
-                "🌊 Google Flow API / Omni 1.2 (Gemini Omni 1.2 Flash & Veo 3.1)",
-                "⚡ fal.ai Giá Rẻ Nhất (MiniMax Fast / Kling / Wan)",
+                "🌐 Google Flow Web (0đ API)",
+                "🌊 Google Flow API / Omni 1.2",
+                "⚡ fal.ai Giá Rẻ Nhất",
             ],
-            horizontal=True,
+            default="🌐 Google Flow Web (0đ API)",
             key="tab3_video_source",
         )
+        if not video_source:
+            video_source = "🌐 Google Flow Web (0đ API)"
         use_flow_web_mode = video_source.startswith("🌐")
         use_flow_api_mode = video_source.startswith("🌊")
         use_flow_source = use_flow_web_mode or use_flow_api_mode
@@ -636,7 +660,7 @@ def _render_tab_watch_folder(active_ep: str | None) -> None:
                     "🌐 Mở Google Flow Web",
                     FLOW_WEB_URL,
                     type="primary",
-                    use_container_width=True,
+                    width="stretch",
                 )
             flow_model_id = DEFAULT_FLOW_MODEL
             use_flow_ingredients = True
@@ -660,7 +684,7 @@ def _render_tab_watch_folder(active_ep: str | None) -> None:
             )
             with fl3:
                 st.write("")
-                st.link_button("🌐 Mở Google Flow Web", FLOW_WEB_URL, use_container_width=True)
+                st.link_button("🌐 Mở Google Flow Web", FLOW_WEB_URL, width="stretch")
 
             if not has_gemini_key:
                 st.warning("⚠️ Chưa có `GEMINI_API_KEY` để gọi Omni 1.2 / Flow API (bạn có thể chuyển sang tab **🌐 Google Flow Web** ngay bên trên).")
@@ -671,7 +695,7 @@ def _render_tab_watch_folder(active_ep: str | None) -> None:
                 "🌊 Tạo cả 4 thước phim 15s bằng Google Flow API / Omni 1.2",
                 type="primary",
                 disabled=(script is None or not has_gemini_key),
-                use_container_width=True,
+                width="stretch",
             ):
                 paths["inbox"].mkdir(parents=True, exist_ok=True)
                 paths["work"].mkdir(parents=True, exist_ok=True)
@@ -739,7 +763,7 @@ def _render_tab_watch_folder(active_ep: str | None) -> None:
                 "🎥 Tạo cả 4 thước phim chuyển động 15s (fal.ai)",
                 type="primary",
                 disabled=(script is None or not has_fal_key),
-                use_container_width=True,
+                width="stretch",
             ):
                 paths["inbox"].mkdir(parents=True, exist_ok=True)
                 paths["work"].mkdir(parents=True, exist_ok=True)
@@ -774,16 +798,16 @@ def _render_tab_watch_folder(active_ep: str | None) -> None:
 
     col_btn1, col_btn2, col_btn3 = st.columns([1, 1, 1.4])
     with col_btn1:
-        if st.button("📁 Mở thư mục inbox/", use_container_width=True):
+        if st.button("📁 Mở thư mục inbox/", width="stretch"):
             _open_folder(paths["inbox"])
     with col_btn2:
-        if st.button("🔄 Quét lại inbox/", use_container_width=True):
+        if st.button("🔄 Quét lại inbox/", width="stretch"):
             st.rerun()
     with col_btn3:
         if st.button(
             "🎬 Chuẩn hóa video 15s cho TẤT CẢ cảnh đã có file",
             disabled=ready_count == 0,
-            use_container_width=True,
+            width="stretch",
         ):
             paths["work"].mkdir(parents=True, exist_ok=True)
             built = 0
@@ -809,7 +833,7 @@ def _render_tab_watch_folder(active_ep: str | None) -> None:
         if st.button(
             "🖼️ Tạo nhanh 4 cảnh bản nháp 0đ (Ảnh mẫu Ken Burns — không tốn phí API)",
             disabled=script is None,
-            use_container_width=True,
+            width="stretch",
         ):
             paths["inbox"].mkdir(parents=True, exist_ok=True)
             paths["work"].mkdir(parents=True, exist_ok=True)
@@ -864,7 +888,7 @@ def _render_tab_watch_folder(active_ep: str | None) -> None:
                         "🌐 Mở Flow Web",
                         FLOW_WEB_URL,
                         type="primary",
-                        use_container_width=True,
+                        width="stretch",
                     )
                 elif use_flow_api_mode:
                     btn_flow_label = "🌊 Thước phim 15s (Omni 1.2)" if "omni" in flow_model_id.lower() else "🌊 Thước phim 15s (Flow API)"
@@ -873,7 +897,7 @@ def _render_tab_watch_folder(active_ep: str | None) -> None:
                         key=f"gen_flow_{active_ep}_{idx}",
                         type="primary",
                         disabled=(scene_script is None or not has_gemini_key),
-                        use_container_width=True,
+                        width="stretch",
                     ):
                         with st.spinner(f"Đang dựng thước phim 15s Cảnh {idx:02d} bằng {flow_model_id}..."):
                             try:
@@ -897,7 +921,7 @@ def _render_tab_watch_folder(active_ep: str | None) -> None:
                         key=f"gen_fal_{active_ep}_{idx}",
                         type="primary",
                         disabled=(scene_script is None or not has_fal_key),
-                        use_container_width=True,
+                        width="stretch",
                     ):
                         msg_box = st.empty()
                         with st.spinner(f"Đang render thước phim chuyển động 15s cho Cảnh {idx:02d}..."):
@@ -924,7 +948,7 @@ def _render_tab_watch_folder(active_ep: str | None) -> None:
                     f"🎨 Tạo 2 ảnh AI",
                     key=f"gen_img_{active_ep}_{idx}",
                     disabled=scene_script is None,
-                    use_container_width=True,
+                    width="stretch",
                 ):
                     with st.spinner(f"Đang tạo 2 ảnh keyframe cho Cảnh {idx:02d} bằng Gemini Image..."):
                         try:
@@ -954,7 +978,7 @@ def _render_tab_watch_folder(active_ep: str | None) -> None:
                 if st.button(
                     f"🖼️ Nháp 0đ (Ảnh mẫu)",
                     key=f"gen_local_{active_ep}_{idx}",
-                    use_container_width=True,
+                    width="stretch",
                 ):
                     try:
                         p_a = paths["inbox"] / f"scene_{idx:02d}_a.png"
@@ -975,7 +999,7 @@ def _render_tab_watch_folder(active_ep: str | None) -> None:
                     f"🎬 Chuẩn hóa 15s",
                     key=f"build_15s_{active_ep}_{idx}",
                     disabled=not scene_info["ready"],
-                    use_container_width=True,
+                    width="stretch",
                 ):
                     with st.spinner(f"Đang chuẩn hóa video 15 giây cho Cảnh {idx:02d}..."):
                         try:
@@ -1075,7 +1099,7 @@ def _render_tab_watch_folder(active_ep: str | None) -> None:
                 for img_i, img_path in enumerate(scene_info["image_files"][:2]):
                     with prev_cols[img_i + 1]:
                         st.caption(f"🖼️ {img_path.name}")
-                        st.image(str(img_path), use_container_width=True)
+                        st.image(str(img_path), width="stretch")
 
             if is_valid_media_file(scene_15s_path):
                 st.divider()
@@ -1230,31 +1254,18 @@ def _render_tab_export(active_ep: str | None) -> None:
                 type=["mp4", "mov", "mkv", "webm"],
                 key=f"tab5_intro_upload_{active_ep}_{intro_nonce}",
             )
-            if up_tab5_intro is not None:
-                data = up_tab5_intro.getvalue()
-                fp = f"t5:{up_tab5_intro.name}:{len(data)}"
-                if st.session_state.get("intro_upload_err_fp") != fp:
-                    with st.spinner("Đang tự động chuẩn hóa & lưu Video Intro mặc định (1080×1920)..."):
-                        try:
-                            ext = Path(up_tab5_intro.name).suffix.lower() or ".mp4"
-                            save_custom_intro(data, ext=ext, dest_path=DEFAULT_INTRO_PATH)
-                            st.session_state["intro_up_nonce"] = intro_nonce + 1
-                            st.session_state["intro_flash_msg"] = f"Đã thêm `{up_tab5_intro.name}` làm Video Intro mặc định!"
-                            st.rerun()
-                        except Exception as exc:
-                            st.session_state["intro_upload_err_fp"] = fp
-                            st.error(f"Lỗi lưu Intro: {exc}")
+            _handle_auto_intro_upload(up_tab5_intro, "t5")
         with iu2:
             st.write("")
             st.write("")
             if st.button(
                 "🔄 Khôi phục Intro hoạt hình gốc",
                 key=f"tab5_reset_intro_{active_ep}",
-                use_container_width=True,
+                width="stretch",
             ):
                 reset_default_intro()
                 st.session_state["intro_up_nonce"] = intro_nonce + 1
-                st.session_state["intro_flash_msg"] = "Đã khôi phục Intro hoạt hình Bắp & Bối gốc!"
+                st.session_state["intro_flash_msg"] = "Đã khôi phục Intro hoạt hình Bối & Bắp gốc!"
                 st.rerun()
 
     # Mục 2: Chuyển cảnh tự động bằng AI (FFmpeg xfade)
@@ -1280,7 +1291,7 @@ def _render_tab_export(active_ep: str | None) -> None:
             if st.button(
                 "🤖 AI tự chọn chuyển cảnh theo kịch bản",
                 disabled=(script is None or not enable_transitions),
-                use_container_width=True,
+                width="stretch",
             ):
                 with st.spinner("Đang nhờ Gemini phân tích kịch bản để chọn chuyển cảnh bắt mắt..."):
                     ai_intro_tr, ai_scene_trs = recommend_transitions_ai(script)
@@ -1408,22 +1419,83 @@ def _render_tab_export(active_ep: str | None) -> None:
                 file_name=paths["final_video"].name,
                 mime="video/mp4",
                 type="primary",
-                use_container_width=True,
+                width="stretch",
             )
 
-            if is_windows() and st.button("📁 Mở thư mục output/", use_container_width=True):
+            if is_windows() and st.button("📁 Mở thư mục output/", width="stretch"):
                 _open_folder(paths["output"])
 
 
+def _render_studio_header(active_ep: str | None) -> None:
+    """Hiển thị thanh tiêu đề Studio tối chuyên nghiệp và thanh tiến độ 5 bước."""
+    steps_state = [False, False, False, False, False]
+    ep_badge = "Chưa chọn tập"
+    if active_ep:
+        ep_badge = active_ep
+        p = get_episode_paths(active_ep)
+        sc = scan_inbox(active_ep)
+        steps_state = [
+            p["script"].exists(),
+            is_valid_media_file(p["voice_full"]),
+            all(s["ready"] for s in sc),
+            is_valid_media_file(p["captions_ass"], min_bytes=64),
+            is_valid_media_file(p["final_video"]),
+        ]
+
+    step_names = ["1. Kịch bản", "2. Giọng đọc", "3. 4 Phim 15s", "4. Phụ đề", "5. Xuất Shorts"]
+    pills_html = []
+    for label, done in zip(step_names, steps_state):
+        bg = "rgba(16, 185, 129, 0.16)" if done else "rgba(30, 41, 59, 0.8)"
+        bd = "#10B981" if done else "#334155"
+        fg = "#6EE7B7" if done else "#94A3B8"
+        icon = "✓ " if done else "• "
+        pills_html.append(
+            f'<span style="display:inline-flex;align-items:center;padding:5px 11px;border-radius:999px;'
+            f'font-size:12px;font-weight:600;background:{bg};border:1px solid {bd};color:{fg};">{icon}{label}</span>'
+        )
+
+    st.html(
+        f"""
+        <div style="background:linear-gradient(135deg,#131A2A 0%,#1E1B2E 55%,#271722 100%);
+                    border:1px solid #2A3650;border-radius:14px;padding:18px 22px;margin-bottom:14px;">
+          <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;">
+            <div>
+              <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+                <span style="font-size:24px;font-weight:800;letter-spacing:-0.02em;color:#F8FAFC;">
+                  🎬 BỐI BẮP STUDIO
+                </span>
+                <span style="font-size:12px;font-weight:600;padding:3px 10px;border-radius:999px;
+                             background:rgba(217,72,15,0.22);border:1px solid #FB923C;color:#FDBA74;">
+                  👧 Chị Bối (4 tuổi) · 👶 Em Bắp (4 tháng tuổi)
+                </span>
+              </div>
+              <div style="color:#CBD5E1;font-size:13px;margin-top:4px;">
+                Xưởng sản xuất YouTube Shorts 60s chuẩn điện ảnh (Intro + 4 thước phim 15s + Chuyển cảnh AI + Karaoke)
+              </div>
+            </div>
+            <div style="text-align:right;">
+              <div style="font-size:11px;color:#94A3B8;text-transform:uppercase;letter-spacing:0.06em;">Tập đang mở</div>
+              <div style="font-size:13px;font-weight:700;color:#FB923C;font-family:monospace;">{ep_badge}</div>
+            </div>
+          </div>
+          <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:14px;">
+            {''.join(pills_html)}
+          </div>
+        </div>
+        """
+    )
+
+
 def main() -> None:
-    """Khởi chạy giao diện chính 5 Tab của Bắp Bối Studio."""
+    """Khởi chạy giao diện chính 5 Tab của Bối Bắp Studio."""
     _check_mobile_password()
     active_ep = _render_sidebar()
+    _render_studio_header(active_ep)
 
     tabs = st.tabs([
-        "📝 1. Tạo kịch bản",
+        "📝 1. Kịch bản",
         "🎙️ 2. Lồng tiếng",
-        "📂 3. Dựng 4 thước phim 15s",
+        "🎬 3. Dựng 4 thước phim 15s",
         "💬 4. Phụ đề Karaoke",
         "🚀 5. Intro & Xuất Shorts",
     ])

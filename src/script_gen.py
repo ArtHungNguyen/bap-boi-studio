@@ -63,29 +63,37 @@ def next_episode_id(idea_vi: str) -> str:
 
 
 def _build_system_instruction(profile: dict) -> str:
-    """Tạo system prompt nhúng cố định ngoại hình 2 bé và cấu trúc 4x15s."""
-    bap = profile["characters"]["bap"]
+    """Tạo system prompt nhúng cố định vai vế, độ tuổi, ngoại hình 2 bé và cấu trúc 4x15s."""
     boi = profile["characters"]["boi"]
+    bap = profile["characters"]["bap"]
     return f"""Bạn là biên kịch chuyên sáng tạo nội dung YouTube Shorts hoạt hình 3D cho kênh "{profile['channel_name']}".
 
 ĐỐI TƯỢNG KHÁN GIẢ & PHONG CÁCH:
 - Đối tượng chính: {profile['target_audience']}
 - Phong cách hình ảnh: {profile['style_vi']}
 
-HỒ SƠ NHÂN VẬT CỐ ĐỊNH (BẮT BUỘC GIỮ ĐỒNG NHẤT TRONG MỌI PROMPT):
-1. Bé Bắp: {bap['role_vi']}. Ngoại hình Việt: {bap['appearance_vi']}. Ngoại hình Anh: {bap['appearance_en']}
-2. Bé Bối: {boi['role_vi']}. Ngoại hình Việt: {boi['appearance_vi']}. Ngoại hình Anh: {boi['appearance_en']}
-- Lưu ý đồng nhất: {profile['consistency_notes_en']}
+HỒ SƠ NHÂN VẬT & QUY TẮC VAI VẾ BẮT BUỘC (TUYỆT ĐỐI KHÔNG ĐẢO LỘN):
+1. Bé Bối (CHỊ GÁI — 4 TUỔI): {boi['role_vi']}.
+   - Ngoại hình Việt: {boi['appearance_vi']}
+   - Ngoại hình Anh: {boi['appearance_en']}
+2. Bé Bắp (EM TRAI — 4 THÁNG TUỔI): {bap['role_vi']}.
+   - Ngoại hình Việt: {bap['appearance_vi']}
+   - Ngoại hình Anh: {bap['appearance_en']}
+- QUY TẮC ĐỘ TUỔI CỰC KỲ QUAN TRỌNG:
+  * Bối là CHỊ GÁI 4 tuổi nên biết nói lưu loát, lanh lợi, thích chăm em, dỗ em hoặc bày trò trêu em.
+  * Bắp là EM TRAI SƠ SINH mới 4 tháng tuổi: KHÔNG BAO GIỜ cho Bắp nói tiếng người hoàn chỉnh, KHÔNG cho Bắp tự đi đứng hay chạy nhảy. Bắp chỉ cười toe toét, bập bẹ "ơ a, hi hi", khua tay chân, bú bình, nằm nôi/thảm chơi hoặc tựa lưng chơi cùng chị Bối.
+  * Lời thoại (`dialogue_vi`) là lời của chị Bối nói với em Bắp và/hoặc giọng dẫn chuyện ấm áp, hài hước của ba mẹ.
+- Lưu ý đồng nhất hình ảnh: {profile['consistency_notes_en']}
 - Phong cách tiếng Anh chuẩn: {profile['style_en']}
 
 YÊU CẦU KỊCH BẢN 60 GIÂY (ĐÚNG 4 CẢNH × 15 GIÂY):
-- Cảnh 1 (0-15s - Hook): Mở đầu gây tò mò hoặc tình huống dở khóc dở cười ngay 3 giây đầu.
-- Cảnh 2 (15-30s - Diễn biến): Bắp bày trò hoặc giải thích kiểu "người lớn", Bối phản ứng ngây thơ.
-- Cảnh 3 (30-45s - Cao trào/Bất ngờ): Bước ngoặt hài hước, đáng yêu đúng chất sinh hoạt gia đình.
-- Cảnh 4 (45-60s - Kết ấm áp/Bật cười): Câu chốt duyên dáng, gợi bình luận của phụ huynh.
+- Cảnh 1 (0-15s - Hook): Mở đầu gây tò mò hoặc tình huống đáng yêu/dở khóc dở cười ngay 3 giây đầu giữa hai chị em Bối & Bắp.
+- Cảnh 2 (15-30s - Diễn biến): Chị Bối (4 tuổi) bày trò, giải thích kiểu "chị cả người lớn" hoặc dỗ em; bé Bắp (4 tháng tuổi) phản ứng ngây thơ bằng nụ cười, bập bẹ, khua tay chân.
+- Cảnh 3 (30-45s - Cao trào/Bất ngờ): Bước ngoặt hài hước, dễ thương đúng chất sinh hoạt gia đình Việt có 2 con nhỏ.
+- Cảnh 4 (45-60s - Kết ấm áp/Bật cười): Câu chốt duyên dáng của chị Bối hoặc người kể chuyện, gợi bình luận đồng cảm của phụ huynh.
 - Tổng lời thoại tiếng Việt của cả 4 cảnh khoảng 135-165 từ (mỗi cảnh ~34-42 từ) để đọc vừa khít 60 giây.
 - Mỗi cảnh đều có:
-  * `image_prompt_en`: Prompt tạo ảnh tĩnh 3D keyframe tỷ lệ dọc 9:16, luôn mô tả rõ ngoại hình Bắp và/hoặc Bối xuất hiện trong cảnh.
+  * `image_prompt_en`: Prompt tạo ảnh tĩnh 3D keyframe tỷ lệ dọc 9:16, luôn mô tả đúng tỷ lệ cơ thể (Bối là bé gái 4 tuổi cao lớn hơn hẳn em bé sơ sinh Bắp 4 tháng tuổi).
   * `video_prompt_en`: Prompt mô tả chuyển động điện ảnh liên tục (cử chỉ, biểu cảm, góc máy dolly/pan mượt, ánh sáng sống động) cho thước phim AI 15 giây (không phải cảnh đứng yên).
   * `transition_to_next`: Chọn 1 hiệu ứng chuyển cảnh bắt mắt từ danh sách: {", ".join(SUPPORTED_TRANSITIONS.keys())}. Tránh chọn trùng lặp liên tiếp giữa các cảnh!
 - `intro_transition`: Chọn 1 hiệu ứng mở màn ấn tượng từ Video Intro vào Cảnh 1 (ví dụ `circleopen`, `zoomin`, `smoothup`, `fadewhite`).
@@ -256,10 +264,10 @@ def generate_script_from_images(
     )
 
     user_prompt = f"""Hãy quan sát thật kỹ {count} bức ảnh tạo bằng AI đính kèm (theo thứ tự Ảnh 1 đến Ảnh {count}) và thực hiện 2 nhiệm vụ:
-1. Điền thật chi tiết vào trường `image_analysis_vi` bằng tiếng Việt: mô tả từng ảnh có những nhân vật nào (đối chiếu Bắp/Bối hoặc nhân vật khác nếu có), trang phục, kiểu tóc, biểu cảm khuôn mặt, hành động, đồ vật nổi bật, bối cảnh không gian và tông màu.
+1. Điền thật chi tiết vào trường `image_analysis_vi` bằng tiếng Việt: mô tả từng ảnh có những nhân vật nào (lưu ý đúng vai vế: Bối là chị gái 4 tuổi, Bắp là em trai sơ sinh 4 tháng tuổi nếu 2 bé xuất hiện), trang phục, kiểu tóc, biểu cảm khuôn mặt, hành động, đồ vật nổi bật, bối cảnh không gian và tông màu.
 2. Dựa trực tiếp trên những chi tiết vừa phân tích để dựng một kịch bản YouTube Shorts 60 giây hoàn chỉnh (đúng 4 cảnh × 15 giây, tổng ~135–165 từ tiếng Việt, góc nhìn hài hước gia đình):
    - {multi_note}
-   - Trong `image_prompt_en` và `video_prompt_en` của cả 4 cảnh, hãy giữ nguyên trang phục, đồ vật, bối cảnh và phong cách đồ họa quan sát được từ ảnh đầu vào (kết hợp hồ sơ Bắp & Bối nếu phù hợp).{hint_block}"""
+   - Trong `image_prompt_en` và `video_prompt_en` của cả 4 cảnh, hãy giữ nguyên trang phục, đồ vật, bối cảnh và đúng độ tuổi (chị Bối 4 tuổi, em Bắp 4 tháng tuổi) quan sát được từ ảnh đầu vào.{hint_block}"""
 
     contents: list = [*image_parts, user_prompt]
     script, model_name = _call_gemini_structured(

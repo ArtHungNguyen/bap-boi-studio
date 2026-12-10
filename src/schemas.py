@@ -46,13 +46,13 @@ class Scene(BaseModel):
     )
     camera_action_vi: str = Field(
         ...,
-        description="Mô tả góc máy, hành động và biểu cảm của Bắp & Bối bằng tiếng Việt",
+        description="Mô tả góc máy, hành động và biểu cảm của chị Bối (4 tuổi) & em Bắp (4 tháng tuổi) bằng tiếng Việt",
     )
     image_prompt_en: str = Field(
         ...,
         description=(
             "Prompt tiếng Anh chi tiết để tạo ảnh tĩnh 3D keyframe (9:16), "
-            "giữ đúng tạo hình của Bắp (áo trắng trái tim, váy jean, tóc buộc 2 bên) và Bối (yếm vàng)"
+            "giữ đúng tạo hình và độ tuổi của chị Bối 4 tuổi (áo trắng trái tim, váy jean, tóc buộc 2 bên) và em bé sơ sinh Bắp 4 tháng tuổi (body/yếm vàng)"
         ),
     )
     video_prompt_en: str = Field(
@@ -71,7 +71,7 @@ class Scene(BaseModel):
 
 
 class EpisodeScript(BaseModel):
-    """Kịch bản hoàn chỉnh của một tập YouTube Shorts 60 giây cho Bắp Bối Channel."""
+    """Kịch bản hoàn chỉnh của một tập YouTube Shorts 60 giây cho Bối Bắp Channel."""
 
     episode_id: str = Field("", description="Mã tập phim (để trống nếu chưa lưu)")
     idea_vi: str = Field(..., description="Ý tưởng gốc bằng tiếng Việt")
